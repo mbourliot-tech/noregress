@@ -73,7 +73,9 @@ class SymbolChange:
 
     symbol_name: str
     symbol_kind: str  # "function", "method", "class", ...
-    change_type: str  # "added", "removed", "signature_changed", "body_changed"
+    change_type: str  # "added", "removed", "renamed", "signature_changed", "body_changed"
+    # Previous name when change_type == "renamed" (symbol_name holds the new name)
+    old_symbol_name: str | None = None
     old_line: int | None = None
     new_line: int | None = None
     old_signature: str | None = None

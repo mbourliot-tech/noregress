@@ -202,7 +202,14 @@ class ImpactAnalyzer:
                 caller_snippets: list[str] = []
 
                 if self.content_provider is not None:
-                    refs = self.content_provider.search_references(sc.symbol_name)
+                    # For a rename, the risky callers are those still using
+                    # the OLD name in the new version of the codebase.
+                    search_name = (
+                        sc.old_symbol_name
+                        if sc.change_type == "renamed" and sc.old_symbol_name
+                        else sc.symbol_name
+                    )
+                    refs = self.content_provider.search_references(search_name)
                     for ref in refs:
                         # Skip the file being analyzed (it's in the diff already)
                         if ref["file"] == fd.path:
@@ -367,13 +374,24 @@ class ImpactAnalyzer:
         """Build a human-readable summary from a symbol change and its references."""
         if sc.change_type == "removed":
             msg = f"{sc.symbol_kind} '{sc.symbol_name}' a été supprimé(e)."
+        elif sc.change_type == "renamed":
+            msg = (
+                f"{sc.symbol_kind} '{sc.old_symbol_name}' a été renommé(e) "
+                f"en '{sc.symbol_name}'."
+            )
         elif sc.change_type == "signature_changed":
             msg = f"La signature de {sc.symbol_kind} '{sc.symbol_name}' a changé."
         else:
             msg = f"{sc.symbol_kind} '{sc.symbol_name}' a été modifié(e)."
 
         if affected:
-            msg += f" {len(affected)} référence(s) potentiellement impactée(s)."
+            if sc.change_type == "renamed":
+                msg += (
+                    f" {len(affected)} référence(s) utilisent encore "
+                    f"l'ancien nom '{sc.old_symbol_name}'."
+                )
+            else:
+                msg += f" {len(affected)} référence(s) potentiellement impactée(s)."
         else:
             msg += " Aucune référence trouvée dans les fichiers analysés."
 
@@ -393,6 +411,7 @@ class ImpactAnalyzer:
                 recs.append(f"Ancien: {sc.old_signature}")
                 recs.append(f"Nouveau: {sc.new_signature}")
         elif sc.change_type == "renamed":
-            recs.append(f"Mettre à jour toutes les références de l'ancien nom vers '{sc.symbol_name}'.")
+            old = sc.old_symbol_name or "l'ancien nom"
+            recs.append(f"Mettre à jour toutes les références de '{old}' vers '{sc.symbol_name}'.")
 
         return recs

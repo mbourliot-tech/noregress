@@ -116,6 +116,70 @@ class TestASTDiff:
         added = [c for c in changes if c.change_type == "added"]
         assert any(c.symbol_name == "method_b" for c in added)
 
+    def test_function_renamed(self):
+        """A renamed function with an identical body is 'renamed', not removed+added."""
+        old_code = (
+            "def compute_total(items):\n"
+            "    total = 0\n"
+            "    for item in items:\n"
+            "        total += item.price\n"
+            "    return total\n"
+        )
+        new_code = old_code.replace("compute_total", "compute_sum")
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        changes = fd.symbol_changes
+        assert len(changes) == 1
+        change = changes[0]
+        assert change.change_type == "renamed"
+        assert change.old_symbol_name == "compute_total"
+        assert change.symbol_name == "compute_sum"
+        assert change.old_signature == "def compute_total(items):"
+        assert change.new_signature == "def compute_sum(items):"
+
+    def test_rename_with_small_body_edit(self):
+        """A rename combined with a minor body edit should still be detected."""
+        old_code = (
+            "def load_config(path):\n"
+            "    with open(path) as f:\n"
+            "        data = json.load(f)\n"
+            "    return data\n"
+        )
+        new_code = (
+            "def read_config(path):\n"
+            "    with open(path, encoding='utf-8') as f:\n"
+            "        data = json.load(f)\n"
+            "    return data\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        renamed = [c for c in fd.symbol_changes if c.change_type == "renamed"]
+        assert len(renamed) == 1
+        assert renamed[0].old_symbol_name == "load_config"
+        assert renamed[0].symbol_name == "read_config"
+
+    def test_unrelated_removed_and_added_not_paired(self):
+        """Different removed and added functions must stay removed+added."""
+        old_code = (
+            "def parse_headers(raw):\n"
+            "    return dict(line.split(':') for line in raw.splitlines())\n"
+        )
+        new_code = (
+            "def send_email(to, subject, body):\n"
+            "    server = smtplib.SMTP('localhost')\n"
+            "    server.sendmail('noreply', to, f'{subject}\\n\\n{body}')\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        types = sorted(c.change_type for c in fd.symbol_changes)
+        assert types == ["added", "removed"]
+
     def test_javascript_symbols(self):
         """JavaScript function and class declarations should be detected."""
         old_code = "function foo() { return 1; }\n"
