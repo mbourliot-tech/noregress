@@ -280,6 +280,8 @@ class ChatDialog(QDialog):
         self._chat_worker = ChatWorker(self.llm_provider, prompt, self)
         self._chat_worker.finished_chat.connect(self._on_response)
         self._chat_worker.error.connect(self._on_error)
+        # Free the QThread once its run() has ended (leak prevention)
+        self._chat_worker.finished.connect(self._release_chat_worker)
         self._chat_worker.start()
 
     def _on_response(self, response: str) -> None:
@@ -304,6 +306,14 @@ class ChatDialog(QDialog):
         self._btn_send.setEnabled(True)
         self._btn_send.setText("Envoyer")
         self._append_to_output("❌ Erreur:", error_msg)
+
+    def _release_chat_worker(self) -> None:
+        """Schedule the finished chat QThread for deletion (leak prevention)."""
+        worker = self.sender()
+        if worker is self._chat_worker:
+            self._chat_worker = None
+        if worker is not None:
+            worker.deleteLater()
 
     def _on_clear(self) -> None:
         """Clear the chat history."""

@@ -701,6 +701,8 @@ class MainWindow(QMainWindow):
         worker.progress.connect(self._on_diff_progress)
         worker.finished_diff.connect(self._on_diff_finished)
         worker.error.connect(self._on_diff_error)
+        # Free the QThread once its run() has ended (covers cancel/error paths)
+        worker.finished.connect(self._release_diff_worker)
 
         # Disable run action while working
         self.action_run_diff.setEnabled(False)
@@ -749,6 +751,22 @@ class MainWindow(QMainWindow):
         )
 
         self._update_action_states()
+
+    def _release_diff_worker(self) -> None:
+        """Schedule the finished diff QThread for deletion (leak prevention)."""
+        worker = self.sender()
+        if worker is self._diff_worker:
+            self._diff_worker = None
+        if worker is not None:
+            worker.deleteLater()
+
+    def _release_impact_worker(self) -> None:
+        """Schedule the finished impact QThread for deletion (leak prevention)."""
+        worker = self.sender()
+        if worker is self._impact_worker:
+            self._impact_worker = None
+        if worker is not None:
+            worker.deleteLater()
 
     def _on_diff_error(self, error_msg: str) -> None:
         """Handle a diff error."""
@@ -877,6 +895,7 @@ class MainWindow(QMainWindow):
         worker.progress.connect(self._on_impact_progress)
         worker.finished_analysis.connect(self._on_impact_finished)
         worker.error.connect(self._on_impact_error)
+        worker.finished.connect(self._release_impact_worker)
 
         self.action_analyze_impact.setEnabled(False)
         self.progress_bar.setVisible(True)
