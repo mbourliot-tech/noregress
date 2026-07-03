@@ -1,0 +1,398 @@
+"""Impact analyzer — detects potential side effects from code changes.
+
+Pipeline:
+1. Collect symbol changes from all modified files (via AST diff).
+2. For each removed / renamed / signature-changed symbol, search the entire
+   codebase for references (callers, imports) using tree-sitter queries + regex fallback.
+3. Feed the collected context to the LLM for semantic risk assessment.
+4. Return structured ImpactReport with severity levels and recommendations.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import TYPE_CHECKING
+
+from noregress.core.diff.models import DiffResult, FileDiff, SymbolChange
+from noregress.core.parser.registry import ParserRegistry
+
+if TYPE_CHECKING:
+    from noregress.core.content_provider import ContentProvider
+    from noregress.llm.base import LLMProvider
+
+logger = logging.getLogger(__name__)
+
+
+class Severity(str, Enum):
+    """Impact severity level."""
+
+    INFO = "info"
+    WARNING = "warning"
+    CRITICAL = "critical"
+
+
+class Verdict(str, Enum):
+    """Verdict de régression — l'avis tranché sur chaque changement.
+
+    - REGRESSION   : régression certaine (le code va casser).
+    - RISK         : risque de régression (comportement modifié, à vérifier).
+    - SAFE         : pas de régression (rétro-compatible, cosmétique).
+    - UNDETERMINED : verdict non déterminé (analyse statique seule, pas de LLM).
+    """
+
+    REGRESSION = "regression"
+    RISK = "risk"
+    SAFE = "safe"
+    UNDETERMINED = "undetermined"
+
+    @property
+    def label(self) -> str:
+        """Libellé affichable en français."""
+        labels = {
+            "regression": "RÉGRESSION",
+            "risk": "RISQUE DE RÉGRESSION",
+            "safe": "PAS DE RÉGRESSION",
+            "undetermined": "NON DÉTERMINÉ",
+        }
+        return labels.get(self.value, self.value)
+
+    @property
+    def color(self) -> str:
+        """Couleur pour l'affichage (hex 6 chiffres)."""
+        colors = {
+            "regression": "#e44444",
+            "risk": "#e88000",
+            "safe": "#44aa99",
+            "undetermined": "#888888",
+        }
+        return colors.get(self.value, "#888888")
+
+    @property
+    def rgba_bg(self) -> str:
+        """Couleur de fond semi-transparente pour le CSS (rgba)."""
+        rgbs = {
+            "regression": "rgba(228,68,68,0.15)",
+            "risk": "rgba(232,128,0,0.15)",
+            "safe": "rgba(68,170,153,0.15)",
+            "undetermined": "rgba(136,136,136,0.15)",
+        }
+        return rgbs.get(self.value, "rgba(136,136,136,0.15)")
+
+
+@dataclass
+class ImpactItem:
+    """A single detected side-effect risk."""
+
+    severity: Severity
+    file_path: str
+    symbol_name: str
+    symbol_kind: str
+    change_type: str
+    summary: str
+    affected_locations: list[str] = field(default_factory=list)
+    recommendations: list[str] = field(default_factory=list)
+    llm_reasoning: str = ""
+    # Verdict de régression (donné par le LLM ou déduit statiquement)
+    verdict: Verdict = Verdict.UNDETERMINED
+    # Source code context (populated from SymbolChange / FileDiff)
+    old_code: str = ""       # Old version of the symbol (signature + body)
+    new_code: str = ""       # New version of the symbol (signature + body)
+    old_signature: str = ""  # First line of old definition
+    new_signature: str = ""  # First line of new definition
+    diff_snippet: str = ""   # Unified diff of the changed lines
+    caller_code: str = ""    # Code snippets from files that reference this symbol
+
+
+@dataclass
+class ImpactReport:
+    """Aggregated impact analysis result."""
+
+    items: list[ImpactItem] = field(default_factory=list)
+
+    @property
+    def counts(self) -> dict[str, int]:
+        """Counts per severity for quick display."""
+        counts: dict[str, int] = {}
+        for item in self.items:
+            counts[item.severity.value] = counts.get(item.severity.value, 0) + 1
+        return counts
+
+    @property
+    def global_verdict(self) -> Verdict:
+        """Verdict global agrégé — le verdict le plus grave parmi tous les items.
+
+        REGRESSION > RISK > UNDETERMINED > SAFE
+        """
+        if not self.items:
+            return Verdict.SAFE
+
+        has_regression = any(item.verdict == Verdict.REGRESSION for item in self.items)
+        if has_regression:
+            return Verdict.REGRESSION
+
+        has_risk = any(item.verdict == Verdict.RISK for item in self.items)
+        if has_risk:
+            return Verdict.RISK
+
+        has_undetermined = any(
+            item.verdict == Verdict.UNDETERMINED for item in self.items
+        )
+        if has_undetermined:
+            return Verdict.UNDETERMINED
+
+        return Verdict.SAFE
+
+    @property
+    def verdict_counts(self) -> dict[str, int]:
+        """Counts per verdict for quick display."""
+        counts: dict[str, int] = {}
+        for item in self.items:
+            counts[item.verdict.value] = counts.get(item.verdict.value, 0) + 1
+        return counts
+
+
+class ImpactAnalyzer:
+    """Analyzes a DiffResult to detect potential side effects.
+
+    Combines static reference search with optional LLM semantic analysis.
+
+    If a ``ContentProvider`` is supplied, the analyzer searches the **entire
+    codebase** (at the "new" version) for references to changed symbols.
+    Without it, only the changed files themselves are searched — which
+    misses callers in other files.
+    """
+
+    def __init__(
+        self,
+        diff_result: DiffResult,
+        content_provider: ContentProvider | None = None,
+    ) -> None:
+        self.diff_result = diff_result
+        self.content_provider = content_provider
+        self.registry = ParserRegistry.instance()
+
+    # --- Static analysis ------------------------------------------------------
+
+    def analyze_static(self) -> ImpactReport:
+        """Run static impact analysis (no LLM).
+
+        For each changed symbol:
+        1. Searches the **entire codebase** (via ContentProvider) for references.
+        2. Collects the caller code snippets (the lines that use the symbol).
+        3. Includes the old/new signatures and diff snippet for the LLM.
+
+        Without a ContentProvider, only the changed files are searched —
+        which misses callers in other files. The LLM still gets the diff
+        but cannot assess cross-file impact.
+        """
+        report = ImpactReport()
+
+        for fd in self.diff_result.file_diffs:
+            diff_snippet = self._build_diff_snippet(fd)
+
+            for sc in fd.symbol_changes:
+                old_code = sc.old_signature or ""
+                new_code = sc.new_signature or ""
+
+                # Search the full codebase for references to this symbol
+                affected: list[str] = []
+                caller_snippets: list[str] = []
+
+                if self.content_provider is not None:
+                    refs = self.content_provider.search_references(sc.symbol_name)
+                    for ref in refs:
+                        # Skip the file being analyzed (it's in the diff already)
+                        if ref["file"] == fd.path:
+                            continue
+                        affected.append(f"{ref['file']}:{ref['line']}")
+                        # Collect caller code snippets (cap at 5 for the prompt)
+                        if len(caller_snippets) < 5:
+                            caller_snippets.append(
+                                f"// {ref['file']}:{ref['line']}\n{ref['context']}"
+                            )
+
+                if sc.change_type in ("removed", "signature_changed", "renamed"):
+                    severity = (
+                        Severity.CRITICAL if sc.change_type == "removed"
+                        else Severity.WARNING
+                    )
+
+                    # Verdict statique :
+                    # - removed + appelants = REGRESSION certaine
+                    # - removed sans appelants = RISK (peut être mort)
+                    # - signature_changed + appelants = RISK (peut casser)
+                    # - signature_changed sans appelants = RISK (interne)
+                    if sc.change_type == "removed" and affected:
+                        static_verdict = Verdict.REGRESSION
+                    elif sc.change_type == "removed":
+                        static_verdict = Verdict.RISK
+                    else:
+                        static_verdict = Verdict.RISK
+
+                    report.items.append(ImpactItem(
+                        severity=severity,
+                        file_path=fd.path,
+                        symbol_name=sc.symbol_name,
+                        symbol_kind=sc.symbol_kind,
+                        change_type=sc.change_type,
+                        summary=self._build_static_summary(sc, affected),
+                        affected_locations=affected,
+                        recommendations=self._build_recommendations(sc),
+                        verdict=static_verdict,
+                        old_code=old_code,
+                        new_code=new_code,
+                        old_signature=sc.old_signature or "",
+                        new_signature=sc.new_signature or "",
+                        diff_snippet=diff_snippet,
+                        caller_code="\n\n".join(caller_snippets),
+                    ))
+                elif sc.change_type == "body_changed":
+                    # body_changed : verdict par défaut UNDETERMINED, le LLM
+                    # décidera (peut être SAFE si cosmétique, RISK si
+                    # comportement observable change, voire REGRESSION)
+                    report.items.append(ImpactItem(
+                        severity=Severity.INFO,
+                        file_path=fd.path,
+                        symbol_name=sc.symbol_name,
+                        symbol_kind=sc.symbol_kind,
+                        change_type=sc.change_type,
+                        summary=f"Corps de {sc.symbol_kind} '{sc.symbol_name}' modifié — en attente d'analyse LLM.",
+                        affected_locations=affected,
+                        verdict=Verdict.UNDETERMINED,
+                        old_code=old_code,
+                        new_code=new_code,
+                        diff_snippet=diff_snippet,
+                        caller_code="\n\n".join(caller_snippets),
+                    ))
+
+        return report
+
+    @staticmethod
+    def _build_diff_snippet(file_diff: FileDiff) -> str:
+        """Extract a unified-diff text snippet from a FileDiff's hunks.
+
+        This gives the LLM the actual changed lines (with + / - prefixes)
+        so it can see exactly what was modified.
+        """
+        lines: list[str] = []
+        from noregress.core.diff.models import LineType
+
+        for hunk in file_diff.hunks:
+            lines.append(f"@@ -{hunk.old_start},{hunk.old_count} +{hunk.new_start},{hunk.new_count} @@")
+            for line in hunk.lines:
+                if line.line_type == LineType.ADDED:
+                    lines.append(f"+ {line.content}")
+                elif line.line_type == LineType.REMOVED:
+                    lines.append(f"- {line.content}")
+                else:
+                    lines.append(f"  {line.content}")
+
+        # Cap to avoid token overflow (~80 lines max)
+        if len(lines) > 80:
+            lines = lines[:75] + ["... (truncated)"]
+
+        return "\n".join(lines)
+
+    # --- LLM-enhanced analysis ------------------------------------------------
+
+    def analyze_with_llm(
+        self, llm_provider: LLMProvider, on_progress=None
+    ) -> ImpactReport:
+        """Run static analysis then enhance with LLM semantic assessment.
+
+        Args:
+            llm_provider: An LLM backend (Ollama, OpenAI, etc.).
+            on_progress: Optional callback(current, total) for progress reporting.
+        """
+        from noregress.llm.prompts import build_impact_prompt
+
+        # Start with static analysis
+        report = self.analyze_static()
+
+        # Send ALL items to the LLM — body_changed can have side effects too
+        # (behavioral changes, mutations, error handling, global state).
+        # The LLM will assess the real severity based on the actual code.
+        items_to_analyze = list(enumerate(report.items))
+
+        total = len(items_to_analyze)
+        for idx, (report_idx, item) in enumerate(items_to_analyze):
+            if on_progress:
+                on_progress(idx + 1, total)
+
+            try:
+                prompt = build_impact_prompt(item, self.diff_result.source_a, self.diff_result.source_b)
+                response = llm_provider.analyze(prompt)
+                # Merge LLM insights into the item
+                item.llm_reasoning = response.reasoning
+                if response.severity:
+                    item.severity = response.severity
+                if response.verdict:
+                    item.verdict = response.verdict
+                if response.recommendations:
+                    item.recommendations = response.recommendations
+                if response.summary:
+                    item.summary = response.summary
+            except Exception as exc:
+                logger.warning("LLM analysis failed for %s: %s", item.symbol_name, exc)
+                item.llm_reasoning = f"Analyse LLM ignorée: {exc}"
+
+        return report
+
+    # --- Reference search -----------------------------------------------------
+
+    def _find_references(
+        self, symbol: SymbolChange, all_files: dict[str, str]
+    ) -> list[str]:
+        """Search for references to a symbol across all known files.
+
+        Uses regex as a fast fallback. A more precise implementation would
+        use tree-sitter identifier queries per language.
+        """
+        locations: list[str] = []
+        # Simple word-boundary regex search for the symbol name
+        pattern = re.compile(rf"\b{re.escape(symbol.symbol_name)}\b")
+
+        for file_path, content in all_files.items():
+            for match in pattern.finditer(content):
+                line_num = content[:match.start()].count("\n") + 1
+                locations.append(f"{file_path}:{line_num}")
+
+        return locations
+
+    @staticmethod
+    def _build_static_summary(sc: SymbolChange, affected: list[str]) -> str:
+        """Build a human-readable summary from a symbol change and its references."""
+        if sc.change_type == "removed":
+            msg = f"{sc.symbol_kind} '{sc.symbol_name}' a été supprimé(e)."
+        elif sc.change_type == "signature_changed":
+            msg = f"La signature de {sc.symbol_kind} '{sc.symbol_name}' a changé."
+        else:
+            msg = f"{sc.symbol_kind} '{sc.symbol_name}' a été modifié(e)."
+
+        if affected:
+            msg += f" {len(affected)} référence(s) potentiellement impactée(s)."
+        else:
+            msg += " Aucune référence trouvée dans les fichiers analysés."
+
+        return msg
+
+    @staticmethod
+    def _build_recommendations(sc: SymbolChange) -> list[str]:
+        """Generate actionable recommendations based on the change type."""
+        recs: list[str] = []
+
+        if sc.change_type == "removed":
+            recs.append(f"Rechercher tous les appels à '{sc.symbol_name}' dans le code et les mettre à jour ou les supprimer.")
+            recs.append("Envisager de fournir un alias déprécié si c'est une API publique.")
+        elif sc.change_type == "signature_changed":
+            recs.append(f"Mettre à jour tous les appelants de '{sc.symbol_name}' pour correspondre à la nouvelle signature.")
+            if sc.old_signature and sc.new_signature:
+                recs.append(f"Ancien: {sc.old_signature}")
+                recs.append(f"Nouveau: {sc.new_signature}")
+        elif sc.change_type == "renamed":
+            recs.append(f"Mettre à jour toutes les références de l'ancien nom vers '{sc.symbol_name}'.")
+
+        return recs

@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "noregress"
+version = "0.1.0"
+description = "Non-regression analysis tool: compare source code versions and detect side effects"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "noregress" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Framework :: PySide6",
+    "Operating System :: OS Independent",
+]
+
+dependencies = [
+    "PySide6>=6.6,<6.10",
+    "tree-sitter>=0.22",
+    "tree-sitter-language-pack>=0.2",
+    "GitPython>=3.1",
+    "pathspec>=0.12",
+    "litellm>=1.40",
+    "jinja2>=3.1",
+    "pygments>=2.17",
+    "keyring>=24.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-qt>=4.4",
+    "pytest-cov>=4.1",
+    "pyinstaller>=6.0",
+    "ruff>=0.5",
+]
+
+[project.scripts]
+noregress = "noregress.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP"]
+ignore = ["E501"]

@@ -1,0 +1,43 @@
+# noregress
+
+**Non-regression analysis tool for source code.**
+
+Compare two versions of a codebase (Git commits/branches/tags or two folders), visualize differences, and detect potential side effects with AI-powered impact analysis.
+
+## Features
+
+- **Git comparison** — diff two refs (commits, branches, tags) within the same repository
+- **Folder comparison** — compare two arbitrary directories without Git
+- **Multi-language parsing** — tree-sitter powered AST analysis (Python, JS/TS, Java, C#, Go, C/C++, Rust, Ruby, ...)
+- **Visual diff** — side-by-side file comparison with syntax highlighting
+- **Side-effect analysis** — detect breaking changes (removed/renamed/signature-changed symbols) and assess risk with LLM (Ollama local or external API)
+- **Export** — generate HTML and Markdown reports
+
+## Quick start
+
+```bash
+# Install in development mode
+pip install -e ".[dev]"
+
+# Run the application
+noregress
+# or
+python -m noregress.main
+
+# Run tests
+pytest
+```
+
+## Architecture
+
+```
+UI (PySide6)  →  Controllers  →  Core (diff, impact, parser)  →  Infra (git, fs, llm)
+```
+
+- **Core** is independent of Qt — fully testable in pure Python
+- **LLM** layer is pluggable via litellm (Ollama / OpenAI / Anthropic / ...)
+- **Workers** (QThread) keep the UI responsive during long operations
+
+## License
+
+MIT

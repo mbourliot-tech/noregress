@@ -1,0 +1,129 @@
+"""Tests for AST-level semantic diff — symbol change detection via tree-sitter."""
+
+from __future__ import annotations
+
+from noregress.core.diff.ast_diff import enrich_with_ast_diff
+from noregress.core.diff.models import FileDiff, FileStatus
+from noregress.core.parser.registry import ParserRegistry
+
+
+class TestASTDiff:
+    """Tests for the AST-level diff engine."""
+
+    def setup_method(self):
+        """Reset the parser registry singleton before each test."""
+        ParserRegistry.reset()
+
+    def test_function_added(self):
+        """A newly added function should be detected as 'added'."""
+        old_code = "def existing():\n    pass\n"
+        new_code = "def existing():\n    pass\n\ndef new_func():\n    return 42\n"
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        changes = fd.symbol_changes
+        added = [c for c in changes if c.change_type == "added"]
+        assert len(added) == 1
+        assert added[0].symbol_name == "new_func"
+        assert added[0].symbol_kind == "function"
+
+    def test_function_removed(self):
+        """A removed function should be detected as 'removed'."""
+        old_code = "def existing():\n    pass\n\ndef to_remove():\n    return 42\n"
+        new_code = "def existing():\n    pass\n"
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        changes = fd.symbol_changes
+        removed = [c for c in changes if c.change_type == "removed"]
+        assert len(removed) == 1
+        assert removed[0].symbol_name == "to_remove"
+
+    def test_function_body_changed(self):
+        """A function with modified body but same signature should be 'body_changed'."""
+        old_code = "def func():\n    return 1\n"
+        new_code = "def func():\n    return 2\n"
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        changes = fd.symbol_changes
+        body_changed = [c for c in changes if c.change_type == "body_changed"]
+        assert len(body_changed) == 1
+        assert body_changed[0].symbol_name == "func"
+
+    def test_function_signature_changed(self):
+        """A function with a different first line should be 'signature_changed'."""
+        old_code = "def func(a):\n    return a\n"
+        new_code = "def func(a, b):\n    return a + b\n"
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        changes = fd.symbol_changes
+        sig_changed = [c for c in changes if c.change_type == "signature_changed"]
+        assert len(sig_changed) == 1
+        assert sig_changed[0].symbol_name == "func"
+        assert sig_changed[0].old_signature == "def func(a):"
+        assert sig_changed[0].new_signature == "def func(a, b):"
+
+    def test_class_added(self):
+        """A newly added class should be detected."""
+        old_code = "def func():\n    pass\n"
+        new_code = "def func():\n    pass\n\nclass MyClass:\n    pass\n"
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        changes = fd.symbol_changes
+        added = [c for c in changes if c.change_type == "added"]
+        assert any(c.symbol_name == "MyClass" and c.symbol_kind == "class" for c in added)
+
+    def test_unchanged_file_no_symbol_changes(self):
+        """A file with no code changes should have zero symbol changes."""
+        code = "def func():\n    return 1\n"
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, code, code)
+
+        assert len(fd.symbol_changes) == 0
+
+    def test_unsupported_language_skips_ast(self):
+        """Files with unsupported extensions should produce no symbol changes."""
+        old_code = "some text content"
+        new_code = "some other text"
+        fd = FileDiff(path="readme.txt", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        assert len(fd.symbol_changes) == 0
+
+    def test_method_inside_class_detected(self):
+        """Methods inside classes should be detected as separate symbols."""
+        old_code = "class Foo:\n    def method_a(self):\n        pass\n"
+        new_code = (
+            "class Foo:\n"
+            "    def method_a(self):\n        pass\n"
+            "    def method_b(self):\n        return 1\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        changes = fd.symbol_changes
+        added = [c for c in changes if c.change_type == "added"]
+        assert any(c.symbol_name == "method_b" for c in added)
+
+    def test_javascript_symbols(self):
+        """JavaScript function and class declarations should be detected."""
+        old_code = "function foo() { return 1; }\n"
+        new_code = "function foo() { return 2; }\nfunction bar() { return 3; }\n"
+        fd = FileDiff(path="test.js", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        changes = fd.symbol_changes
+        added = [c for c in changes if c.change_type == "added"]
+        assert any(c.symbol_name == "bar" for c in added)

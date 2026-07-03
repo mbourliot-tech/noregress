@@ -1,0 +1,356 @@
+"""HTML report renderer — generates an interactive HTML report from a DiffResult.
+
+Uses Jinja2 templates and Pygments for syntax highlighting. The report
+includes:
+- A summary header with source labels and file counts
+- A file tree with status badges
+- Side-by-side diff views for each modified file
+- An impact analysis section (if available)
+"""
+
+from __future__ import annotations
+
+import html
+from datetime import datetime
+
+from jinja2 import Environment, select_autoescape
+
+from noregress.core.diff.models import DiffResult, FileDiff, FileStatus, LineType
+from noregress.core.impact.analyzer import ImpactReport
+
+# --- Templates (inline to avoid file path issues at packaging time) -----------
+
+_HTML_TEMPLATE = """\
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>noregress Report — {{ source_a }} → {{ source_b }}</title>
+    <style>
+        :root {
+            --bg: #1e1e1e; --fg: #d4d4d4; --card: #252526; --border: #3c3c3c;
+            --accent: #007acc; --green: #4a9; --red: #e44; --orange: #e80;
+            --blue: #49c; --grey: #888;
+        }
+        body { background: var(--bg); color: var(--fg); font-family: -apple-system, sans-serif; margin: 0; padding: 20px; }
+        h1 { color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+        h2 { color: var(--accent); margin-top: 30px; }
+        .summary { display: flex; gap: 20px; margin: 20px 0; flex-wrap: wrap; }
+        .summary-card { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 15px 20px; min-width: 120px; }
+        .summary-card .count { font-size: 28px; font-weight: bold; }
+        .summary-card .label { color: var(--grey); font-size: 12px; text-transform: uppercase; }
+        .file-list { list-style: none; padding: 0; }
+        .file-list li { padding: 8px 12px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+        .badge { padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+        .badge-added { background: #2d4a2d; color: var(--green); }
+        .badge-modified { background: #4a3a1a; color: var(--orange); }
+        .badge-deleted { background: #4a2d2d; color: var(--red); }
+        .badge-renamed { background: #1a3a4a; color: var(--blue); }
+        .diff-block { background: var(--card); border: 1px solid var(--border); border-radius: 6px; margin: 15px 0; overflow: hidden; }
+        .diff-header { padding: 10px 15px; background: #2d2d30; border-bottom: 1px solid var(--border); font-family: monospace; }
+        .diff-content { display: flex; font-family: 'Consolas', monospace; font-size: 13px; line-height: 1.5; }
+        .diff-pane { flex: 1; overflow-x: auto; padding: 0; }
+        .diff-pane pre { margin: 0; padding: 8px; white-space: pre; }
+        .line-add { background: #2d4a2d; }
+        .line-del { background: #4a2d2d; }
+        .line-num { color: var(--grey); padding-right: 10px; user-select: none; text-align: right; min-width: 40px; }
+        .impact-item { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 15px; margin: 10px 0; }
+        .impact-critical { border-left: 4px solid var(--red); }
+        .impact-warning { border-left: 4px solid var(--orange); }
+        .impact-info { border-left: 4px solid var(--blue); }
+        .impact-title { font-weight: bold; margin-bottom: 8px; }
+        .impact-reasoning { color: var(--grey); font-style: italic; margin: 8px 0; }
+        .impact-recs { margin: 8px 0 0 20px; padding: 0; }
+        .impact-recs li { margin: 4px 0; }
+        .timestamp { color: var(--grey); font-size: 12px; }
+        .pygments { background: #1e1e1e; }
+    </style>
+</head>
+<body>
+    <h1>noregress Report</h1>
+    <p class="timestamp">Generated: {{ timestamp }}</p>
+    <p><strong>Source A (old):</strong> {{ source_a }}<br>
+       <strong>Source B (new):</strong> {{ source_b }}</p>
+
+    <div class="summary">
+        {% for status, count in summary.items() %}
+        <div class="summary-card">
+            <div class="count">{{ count }}</div>
+            <div class="label">{{ status }}</div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <h2>Changed Files ({{ file_diffs|length }})</h2>
+    <ul class="file-list">
+        {% for fd in file_diffs %}
+        <li>
+            <span class="badge badge-{{ fd.status.value }}">{{ fd.status.value|upper }}</span>
+            <span style="font-family: monospace;">{{ fd.path }}</span>
+            {% if fd.old_path %}<span style="color: var(--grey);">(from {{ fd.old_path }})</span>{% endif %}
+            {% if fd.symbol_changes %}
+            <span style="color: var(--orange); margin-left: auto;">{{ fd.symbol_changes|length }} symbol change(s)</span>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+
+    {% if impact_report and impact_report.items %}
+    <div style="text-align: center; margin: 20px 0; padding: 20px; border-radius: 8px;
+                background-color: {{ impact_report.global_verdict.rgba_bg }};
+                border: 3px solid {{ impact_report.global_verdict.color }};">
+        <div style="font-size: 28px; font-weight: bold; color: {{ impact_report.global_verdict.color }};">
+            {{ impact_report.global_verdict.label }}
+        </div>
+    </div>
+    <h2>Analyse d'impact ({{ impact_report.items|length }} élément(s))</h2>
+    {% for item in impact_report.items %}
+    <div class="impact-item" style="border-left: 4px solid {{ item.verdict.color }};">
+        <div class="impact-title" style="color: {{ item.verdict.color }};">
+            [{{ item.verdict.label }}] {{ item.symbol_kind }} '{{ item.symbol_name }}' — {{ item.change_type }}
+        </div>
+        <div>Fichier: <code>{{ item.file_path }}</code></div>
+        <div>{{ item.summary }}</div>
+        {% if item.old_signature or item.new_signature %}
+        <div class="diff-block" style="margin: 8px 0;">
+            <div class="diff-header">Signatures</div>
+            <div class="diff-content">
+                <div class="diff-pane"><pre>{% if item.old_signature %}- {{ item.old_signature }}{% endif %}
+
+{% if item.old_signature %}Ancien: {{ item.old_signature }}{% endif %}</pre></div>
+                <div class="diff-pane"><pre>{% if item.new_signature %}+ {{ item.new_signature }}{% endif %}
+
+{% if item.new_signature %}Nouveau: {{ item.new_signature }}{% endif %}</pre></div>
+            </div>
+        </div>
+        {% endif %}
+        {% if item.diff_snippet %}
+        <div class="diff-block" style="margin: 8px 0;">
+            <div class="diff-header">Diff des lignes modifiées</div>
+            <div class="diff-content">
+                <div class="diff-pane"><pre>{{ item.diff_snippet }}</pre></div>
+            </div>
+        </div>
+        {% endif %}
+        {% if item.caller_code %}
+        <div class="diff-block" style="margin: 8px 0;">
+            <div class="diff-header">Code des appelants ({{ item.affected_locations|length }} référence(s))</div>
+            <div class="diff-content">
+                <div class="diff-pane"><pre>{{ item.caller_code }}</pre></div>
+            </div>
+        </div>
+        {% elif item.affected_locations %}
+        <div>Références impactées:</div>
+        <ul>
+            {% for loc in item.affected_locations[:10] %}
+            <li><code>{{ loc }}</code></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% if item.llm_reasoning %}
+        <div class="impact-reasoning">Analyse LLM: {{ item.llm_reasoning }}</div>
+        {% endif %}
+        {% if item.recommendations %}
+        <div>Recommandations:</div>
+        <ul class="impact-recs">
+            {% for rec in item.recommendations %}
+            <li>{{ rec }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    <h2>Diffs</h2>
+    {% for fd in file_diffs %}
+    {% if fd.hunks %}
+    <div class="diff-block">
+        <div class="diff-header">
+            <span class="badge badge-{{ fd.status.value }}">{{ fd.status.value|upper }}</span>
+            {{ fd.path }}
+        </div>
+        <div class="diff-content">
+            <div class="diff-pane">
+                <pre>{{ fd._old_diff_html|safe }}</pre>
+            </div>
+            <div class="diff-pane">
+                <pre>{{ fd._new_diff_html|safe }}</pre>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    {% endfor %}
+</body>
+</html>
+"""
+
+# --- Markdown template (inline) ----------------------------------------------
+
+_MD_TEMPLATE = """\
+# noregress Report
+
+Generated: {{ timestamp }}
+
+- **Source A (old):** `{{ source_a }}`
+- **Source B (new):** `{{ source_b }}`
+
+## Summary
+
+| Status | Count |
+|--------|-------|
+{% for status, count in summary.items() %}| {{ status }} | {{ count }} |
+{% endfor %}
+**Total files changed:** {{ file_diffs|length }}
+
+## Changed Files
+
+{% for fd in file_diffs %}
+- **[{{ fd.status.value|upper }}]** `{{ fd.path }}`
+{%- if fd.old_path %} (from `{{ fd.old_path }}`){% endif %}
+{%- if fd.symbol_changes %} — {{ fd.symbol_changes|length }} symbol change(s){% endif %}
+{% endfor %}
+
+{% if impact_report and impact_report.items %}
+## Analyse d'impact ({{ impact_report.items|length }} élément(s))
+
+{% for item in impact_report.items %}
+### [{{ item.severity.value|upper }}] {{ item.symbol_kind }} `{{ item.symbol_name }}` — {{ item.change_type }}
+
+- **Fichier:** `{{ item.file_path }}`
+- **Synthèse:** {{ item.summary }}
+{% if item.old_signature or item.new_signature %}
+**Signatures:**
+{% if item.old_signature %}- Ancien: `{{ item.old_signature }}`
+{% endif %}{% if item.new_signature %}- Nouveau: `{{ item.new_signature }}`
+{% endif %}{% endif %}
+{% if item.diff_snippet %}
+**Diff des lignes modifiées:**
+```diff
+{{ item.diff_snippet }}
+```
+{% endif %}
+{% if item.caller_code %}
+**Code des appelants ({{ item.affected_locations|length }} référence(s)):**
+```
+{{ item.caller_code }}
+```
+{% elif item.affected_locations %}
+- **Références impactées:**
+{% for loc in item.affected_locations[:10] %}  - `{{ loc }}`
+{% endfor %}
+{% endif %}
+{% if item.llm_reasoning %}
+- **Analyse LLM:** {{ item.llm_reasoning }}
+{% endif %}
+{% if item.recommendations %}
+- **Recommandations:**
+{% for rec in item.recommendations %}  - {{ rec }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endif %}
+
+## Symbol Changes Detail
+
+{% for fd in file_diffs %}
+{% if fd.symbol_changes %}
+### `{{ fd.path }}`
+
+| Symbol | Kind | Change | Old | New |
+|--------|------|--------|-----|-----|
+{% for sc in fd.symbol_changes %}| {{ sc.symbol_name }} | {{ sc.symbol_kind }} | {{ sc.change_type }} | {{ sc.old_signature or '' }} | {{ sc.new_signature or '' }} |
+{% endfor %}
+{% endif %}
+{% endfor %}
+"""
+
+
+# --- Renderers ---------------------------------------------------------------
+
+
+def render_html(
+    diff_result: DiffResult,
+    impact_report: ImpactReport | None = None,
+) -> str:
+    """Generate an HTML report from a DiffResult and optional ImpactReport.
+
+    Returns the HTML as a string. The caller can write it to a file or
+    display it in a browser.
+    """
+    env = Environment(autoescape=select_autoescape(["html"]), enable_async=False)
+
+    # Pre-render diff hunks for each file
+    for fd in diff_result.file_diffs:
+        fd._old_diff_html = _render_diff_pane(fd, "old")
+        fd._new_diff_html = _render_diff_pane(fd, "new")
+
+    template = env.from_string(_HTML_TEMPLATE)
+    return template.render(
+        source_a=html.escape(diff_result.source_a),
+        source_b=html.escape(diff_result.source_b),
+        summary=diff_result.summary,
+        file_diffs=diff_result.file_diffs,
+        impact_report=impact_report,
+        timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    )
+
+
+def render_markdown(
+    diff_result: DiffResult,
+    impact_report: ImpactReport | None = None,
+) -> str:
+    """Generate a Markdown report from a DiffResult and optional ImpactReport.
+
+    Returns the Markdown as a string.
+    """
+    env = Environment(autoescape=False, enable_async=False)
+    template = env.from_string(_MD_TEMPLATE)
+
+    return template.render(
+        source_a=diff_result.source_a,
+        source_b=diff_result.source_b,
+        summary=diff_result.summary,
+        file_diffs=diff_result.file_diffs,
+        impact_report=impact_report,
+        timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    )
+
+
+# --- Diff pane renderer ------------------------------------------------------
+
+
+def _render_diff_pane(file_diff: FileDiff, side: str) -> str:
+    """Render one side (old/new) of a file diff as HTML lines.
+
+    Produces line-numbered, color-coded HTML for embedding in the report.
+    """
+    lines: list[str] = []
+
+    for hunk in file_diff.hunks:
+        for line in hunk.lines:
+            if side == "old":
+                if line.line_type in (LineType.CONTEXT, LineType.REMOVED):
+                    css = "line-del" if line.line_type == LineType.REMOVED else ""
+                    num = line.old_number or ""
+                    content = html.escape(line.content)
+                    lines.append(
+                        f'<div class="{css}"><span class="line-num">{num}</span>{content}</div>'
+                    )
+            else:
+                if line.line_type in (LineType.CONTEXT, LineType.ADDED):
+                    css = "line-add" if line.line_type == LineType.ADDED else ""
+                    num = line.new_number or ""
+                    content = html.escape(line.content)
+                    lines.append(
+                        f'<div class="{css}"><span class="line-num">{num}</span>{content}</div>'
+                    )
+
+    if not lines:
+        if file_diff.status == FileStatus.ADDED and side == "old":
+            lines.append('<div><span class="line-num"></span>(file added)</div>')
+        elif file_diff.status == FileStatus.DELETED and side == "new":
+            lines.append('<div><span class="line-num"></span>(file deleted)</div>')
+
+    return "\n".join(lines)
