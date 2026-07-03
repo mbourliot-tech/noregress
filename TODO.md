@@ -3,22 +3,35 @@
 Classé par impact décroissant. Contexte : audit complet (core / UI / LLM-export-tests)
 suivi de deux vagues de corrections (9 commits, 132 tests verts au moment d'écrire).
 
-## 0. Croisement avec les tests — PRIORITÉ 1 (but principal de l'outil)
+## 0. Croisement avec l'exécution des tests — PRIORITÉ 1 (but principal de l'outil)
 
 But utilisateur : trouver les régressions résiduelles **après** que les tests sont passés,
-lors d'un passage de version. Une régression qui survit à la suite de tests se cache par
-définition dans du code modifié non couvert — l'outil doit croiser le diff avec les tests.
+lors d'un passage de version. Une régression qui survit aux tests se cache par définition
+dans du code modifié non exercé. Deux scénarios à couvrir : projet AVEC suite de tests
+automatiques, et projet SANS (tests fonctionnels manuels uniquement — legacy, livraisons).
+Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
-- [ ] **Croiser le diff avec la couverture** : exécuter la suite de tests de la version B avec
-      mesure de couverture (Python d'abord : `coverage.py`, rapport JSON → lignes exercées),
-      puis croiser avec les symboles modifiés. Sortie : « N symboles modifiés, dont X jamais
-      exercés par un test » — ces X passent en tête du verdict. Meilleur rapport signal/effort.
-- [ ] **Comparaison comportementale A/B ciblée** : identifier les tests qui exercent les symboles
-      modifiés, les exécuter sur les deux versions, comparer. Un test vert en A et rouge en B
-      est une régression *prouvée*, plus un risque estimé.
-- [ ] **Suggestions de tests ciblées** : pour les symboles modifiés non couverts, faire proposer
-      au LLM des cas de test à partir du diff (le prompt contient déjà ancien code, nouveau code
-      et appelants).
+- [ ] **Croiser le diff avec une trace d'exécution** (couvre les deux scénarios) :
+      instrumenter la version B avec `coverage.py` (Python d'abord ; rapport JSON → lignes
+      exercées), que l'exécution vienne de la suite pytest **ou d'une session de tests
+      fonctionnels manuels** (`coverage run monapp.py` pendant la recette). Croiser avec les
+      symboles modifiés. Sortie : « N symboles modifiés, dont X jamais exécutés pendant vos
+      tests » — ces X passent en tête du verdict. Meilleur rapport signal/effort.
+- [ ] **Plan de recette généré depuis le diff** (scénario sans tests automatiques) :
+      produire une check-list de tests fonctionnels ciblée par symbole modifié à partir du
+      contexte déjà présent dans le prompt LLM (ancien code, nouveau code, appelants).
+      Ex. « compute_discount a changé : vérifier commande avec remise > 50 %, sans remise,
+      montant nul ». Peu coûteux (variante du prompt + section du rapport), forte valeur.
+- [ ] **Comparaison comportementale A/B ciblée** (scénario avec tests) : identifier les tests
+      qui exercent les symboles modifiés, les exécuter sur les deux versions, comparer.
+      Un test vert en A et rouge en B est une régression *prouvée*, plus un risque estimé.
+- [ ] **Tests de caractérisation générés** (scénario sans tests, ambitieux) : générer des tests
+      golden-master qui capturent le comportement de la version A sur les symboles modifiés,
+      les exécuter sur B ; toute différence = changement de comportement à examiner. Fragile
+      (dépendances, effets de bord) mais seule voie vers une régression prouvée sans suite
+      de tests existante.
+- [ ] **Suggestions de tests ciblées** : pour les symboles modifiés non exercés, faire proposer
+      au LLM des cas de test à partir du diff.
 - [ ] **Scénario mise à jour de dépendance** : comparer les deux versions de la dépendance mais
       chercher les usages de l'API modifiée dans le projet *utilisateur* (le content provider doit
       pouvoir pointer vers un 3e arbre : le code appelant).
