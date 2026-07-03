@@ -57,10 +57,19 @@ class ContentProvider(ABC):
         - ``content``: the matching line text
         - ``context``: 3 lines around the match (for the LLM prompt)
 
+        When a tree-sitter grammar is available for the file, matches that
+        live inside comments or string literals are discarded — only real
+        code identifiers count as references. Files without a grammar
+        (json, md, ...) keep the plain regex behavior.
+
         Skips files with non-searchable extensions. Caps results to
         avoid excessive scanning on large codebases.
         """
         import re
+
+        from noregress.core.parser.registry import ParserRegistry
+
+        registry = ParserRegistry.instance()
 
         # Word-boundary regex to match the symbol name
         pattern = re.compile(rf"\b{re.escape(symbol_name)}\b")
@@ -75,28 +84,55 @@ class ContentProvider(ABC):
                 continue
 
             content = self.get_content(file_path)
-            if content is None:
+            if content is None or pattern.search(content) is None:
                 continue
+
+            language = registry.detect_language(file_path)
+            tree = registry.parse(language, content) if language else None
 
             lines = content.splitlines(keepends=False)
             for i, line in enumerate(lines):
-                if pattern.search(line):
-                    # Build context: 1 line before, the match, 1 line after
-                    start = max(0, i - 1)
-                    end = min(len(lines), i + 2)
-                    context_lines = lines[start:end]
+                if not self._line_has_code_reference(pattern, line, tree, i):
+                    continue
 
-                    results.append({
-                        "file": file_path,
-                        "line": i + 1,  # 1-indexed
-                        "content": line.strip(),
-                        "context": "\n".join(context_lines),
-                    })
+                # Build context: 1 line before, the match, 1 line after
+                start = max(0, i - 1)
+                end = min(len(lines), i + 2)
+                context_lines = lines[start:end]
 
-                    if len(results) >= max_results:
-                        break
+                results.append({
+                    "file": file_path,
+                    "line": i + 1,  # 1-indexed
+                    "content": line.strip(),
+                    "context": "\n".join(context_lines),
+                })
+
+                if len(results) >= max_results:
+                    break
 
         return results
+
+    @staticmethod
+    def _line_has_code_reference(pattern, line: str, tree, row: int) -> bool:
+        """True if the line contains a match that is a real code identifier.
+
+        Without a parse tree, any regex match counts. With one, at least one
+        match on the line must be an identifier node (not a comment/string).
+        """
+        from noregress.core.parser.registry import ParserRegistry
+
+        matches = list(pattern.finditer(line))
+        if not matches:
+            return False
+        if tree is None:
+            return True
+        for m in matches:
+            # tree-sitter points use byte columns
+            col_start = len(line[: m.start()].encode("utf-8"))
+            col_end = col_start + len(m.group().encode("utf-8"))
+            if ParserRegistry.is_identifier_at(tree, row, col_start, col_end):
+                return True
+        return False
 
 
 class GitContentProvider(ContentProvider):

@@ -187,6 +187,32 @@ class ParserRegistry:
             logger.warning("No tree-sitter grammar for '%s': %s", language, exc)
             return None
 
+    # --- Parsing helpers -------------------------------------------------------
+
+    def parse(self, language: str, content: str):
+        """Parse source content, returning a tree-sitter Tree or None."""
+        parser = self._get_parser(language)
+        if parser is None:
+            return None
+        try:
+            return parser.parse(content.encode("utf-8"))
+        except Exception as exc:
+            logger.debug("Parse failed for language %s: %s", language, exc)
+            return None
+
+    @staticmethod
+    def is_identifier_at(tree, row: int, byte_col_start: int, byte_col_end: int) -> bool:
+        """True if the node spanning (row, cols) is a code identifier.
+
+        Used by the reference search to reject matches that live inside
+        comments or string literals. Columns are byte offsets in the line
+        (tree-sitter points are byte-based).
+        """
+        node = tree.root_node.descendant_for_point_range(
+            (row, byte_col_start), (row, byte_col_end)
+        )
+        return node is not None and node.type in _IDENTIFIER_TYPES
+
     # --- Symbol extraction ---------------------------------------------------
 
     def extract_symbols(
