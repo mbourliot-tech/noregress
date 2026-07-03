@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from noregress.core.impact.analyzer import ImpactItem, Severity
+from noregress.core.impact.analyzer import ImpactItem, Severity, Verdict
 from noregress.llm.prompts import build_impact_prompt, parse_llm_response
 
 
@@ -169,3 +169,68 @@ class TestResponseParser:
 
         assert "raw" in parsed
         assert parsed["raw"] == raw
+
+
+class TestLiteLLMProviderAnalyze:
+    """Tests for LiteLLMProvider.analyze with a mocked litellm backend."""
+
+    def _make_provider(self):
+        from noregress.config.settings import LLMConfig
+        from noregress.llm.factory import LiteLLMProvider
+
+        return LiteLLMProvider(LLMConfig(provider="ollama", auth_method="none"))
+
+    @staticmethod
+    def _completion_result(content: str):
+        """Mimic the litellm completion response shape."""
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+        )
+
+    def test_valid_json_response_is_mapped(self):
+        from unittest.mock import patch
+
+        raw = (
+            '{"verdict": "regression", "severity": "critical", '
+            '"summary": "Casse les appelants", "reasoning": "Le param a disparu", '
+            '"recommendations": ["Mettre à jour les appels"]}'
+        )
+        provider = self._make_provider()
+        with patch("litellm.completion", return_value=self._completion_result(raw)):
+            response = provider.analyze("prompt")
+
+        assert response.parsed_ok is True
+        assert response.verdict == Verdict.REGRESSION
+        assert response.severity == Severity.CRITICAL
+        assert response.summary == "Casse les appelants"
+        assert response.recommendations == ["Mettre à jour les appels"]
+
+    def test_non_json_response_sets_parsed_ok_false(self):
+        from unittest.mock import patch
+
+        provider = self._make_provider()
+        with patch(
+            "litellm.completion",
+            return_value=self._completion_result("Je ne peux pas répondre en JSON."),
+        ):
+            response = provider.analyze("prompt")
+
+        assert response.parsed_ok is False
+        assert response.verdict is None
+        assert response.severity is None
+        assert response.raw == "Je ne peux pas répondre en JSON."
+
+    def test_invalid_enum_values_degrade_to_none(self):
+        from unittest.mock import patch
+
+        raw = '{"verdict": "maybe", "severity": "huge", "summary": "ok"}'
+        provider = self._make_provider()
+        with patch("litellm.completion", return_value=self._completion_result(raw)):
+            response = provider.analyze("prompt")
+
+        assert response.parsed_ok is True  # JSON valide, valeurs hors enum
+        assert response.verdict is None
+        assert response.severity is None
+        assert response.summary == "ok"

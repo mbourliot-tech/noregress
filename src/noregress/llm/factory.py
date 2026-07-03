@@ -210,8 +210,12 @@ class LiteLLMProvider(LLMProvider):
         response = litellm.completion(**kwargs)
         raw_text = response.choices[0].message.content
 
-        # Parse structured JSON from the response
+        # Parse structured JSON from the response.
+        # parse_llm_response returns {"raw": ...} alone when no JSON could
+        # be extracted — surface that as parsed_ok=False instead of a
+        # silently empty response.
         parsed = parse_llm_response(raw_text)
+        parsed_ok = list(parsed.keys()) != ["raw"]
 
         severity = None
         if "severity" in parsed:
@@ -235,6 +239,7 @@ class LiteLLMProvider(LLMProvider):
             recommendations=parsed.get("recommendations", []),
             affected_locations=parsed.get("affected_locations", []),
             raw=raw_text,
+            parsed_ok=parsed_ok,
         )
 
     def health_check(self) -> bool:

@@ -94,7 +94,11 @@ class ImpactWorker(QThread):
                                 f"LLM {current}/{total} — {model_name} (temp={temperature})",
                             )
 
-                    report = analyzer.analyze_with_llm(self.llm_provider, on_progress)
+                    report = analyzer.analyze_with_llm(
+                        self.llm_provider,
+                        on_progress,
+                        should_cancel=lambda: self._cancelled,
+                    )
                 else:
                     logger.warning("LLM health check failed — using static only")
                     self.progress.emit(

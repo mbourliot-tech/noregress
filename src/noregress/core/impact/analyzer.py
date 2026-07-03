@@ -306,13 +306,15 @@ class ImpactAnalyzer:
     # --- LLM-enhanced analysis ------------------------------------------------
 
     def analyze_with_llm(
-        self, llm_provider: LLMProvider, on_progress=None
+        self, llm_provider: LLMProvider, on_progress=None, should_cancel=None
     ) -> ImpactReport:
         """Run static analysis then enhance with LLM semantic assessment.
 
         Args:
             llm_provider: An LLM backend (Ollama, OpenAI, etc.).
             on_progress: Optional callback(current, total) for progress reporting.
+            should_cancel: Optional callback() -> bool; when it returns True,
+                the remaining items are skipped (they keep their static verdict).
         """
         from noregress.llm.prompts import build_impact_prompt
 
@@ -326,12 +328,27 @@ class ImpactAnalyzer:
 
         total = len(items_to_analyze)
         for idx, (report_idx, item) in enumerate(items_to_analyze):
+            if should_cancel and should_cancel():
+                logger.info("LLM analysis cancelled at item %d/%d", idx, total)
+                break
+
             if on_progress:
                 on_progress(idx + 1, total)
 
             try:
                 prompt = build_impact_prompt(item, self.diff_result.source_a, self.diff_result.source_b)
                 response = llm_provider.analyze(prompt)
+                if not response.parsed_ok:
+                    # The model did not return usable JSON — keep the static
+                    # verdict and say so, instead of merging empty fields.
+                    logger.warning(
+                        "LLM response for %s was not valid JSON", item.symbol_name
+                    )
+                    item.llm_reasoning = (
+                        "Analyse LLM non exploitable (réponse non-JSON) — "
+                        "verdict statique conservé."
+                    )
+                    continue
                 # Merge LLM insights into the item
                 item.llm_reasoning = response.reasoning
                 if response.severity:

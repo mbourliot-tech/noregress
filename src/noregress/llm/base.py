@@ -23,6 +23,7 @@ class LLMResponse:
     recommendations: list[str] = field(default_factory=list)
     affected_locations: list[str] = field(default_factory=list)
     raw: str = ""  # Raw model output for debugging
+    parsed_ok: bool = True  # False when the model's output was not valid JSON
 
 
 class LLMProvider(ABC):

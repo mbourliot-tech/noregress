@@ -180,6 +180,17 @@ class TestASTDiff:
         types = sorted(c.change_type for c in fd.symbol_changes)
         assert types == ["added", "removed"]
 
+    def test_similar_tiny_bodies_not_paired(self):
+        """Near-identical tiny bodies (one operator apart) are NOT a rename."""
+        old_code = "def multiply(a, b):\n    return a * b\n"
+        new_code = "def subtract(a, b):\n    return a - b\n"
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        types = sorted(c.change_type for c in fd.symbol_changes)
+        assert types == ["added", "removed"]
+
     def test_javascript_symbols(self):
         """JavaScript function and class declarations should be detected."""
         old_code = "function foo() { return 1; }\n"

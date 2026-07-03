@@ -3,8 +3,24 @@
 from __future__ import annotations
 
 from noregress.core.diff.models import DiffResult, FileDiff, FileStatus, SymbolChange
-from noregress.core.impact.analyzer import ImpactAnalyzer, Severity
+from noregress.core.impact.analyzer import ImpactAnalyzer, Severity, Verdict
 from noregress.core.parser.registry import ParserRegistry
+from noregress.llm.base import LLMProvider, LLMResponse
+
+
+class _FakeProvider(LLMProvider):
+    """LLM provider double — returns a canned response or raises."""
+
+    def __init__(self, response: LLMResponse | None = None, exc: Exception | None = None):
+        self.calls = 0
+        self._response = response or LLMResponse()
+        self._exc = exc
+
+    def analyze(self, prompt: str) -> LLMResponse:
+        self.calls += 1
+        if self._exc is not None:
+            raise self._exc
+        return self._response
 
 
 class TestImpactAnalyzer:
@@ -138,3 +154,87 @@ class TestImpactAnalyzer:
         all_recs = " ".join(recs)
         assert "def fetch_data(url):" in all_recs
         assert "def fetch_data(url, timeout=30):" in all_recs
+
+    def test_renamed_symbol_summary_and_recommendations(self):
+        """A renamed symbol should mention both names, not read as a removal."""
+        fd = FileDiff(path="module.py", status=FileStatus.MODIFIED)
+        fd.symbol_changes.append(SymbolChange(
+            symbol_name="compute_sum",
+            symbol_kind="function",
+            change_type="renamed",
+            old_symbol_name="compute_total",
+            old_line=10,
+            new_line=10,
+            old_signature="def compute_total(items):",
+            new_signature="def compute_sum(items):",
+        ))
+        result = DiffResult(source_a="a", source_b="b", file_diffs=[fd])
+        report = ImpactAnalyzer(result).analyze_static()
+
+        assert len(report.items) == 1
+        item = report.items[0]
+        assert item.severity == Severity.WARNING
+        assert "compute_total" in item.summary
+        assert "compute_sum" in item.summary
+        assert any("compute_total" in r for r in item.recommendations)
+
+
+class TestAnalyzeWithLLM:
+    """Tests for the LLM enhancement loop (with a provider double)."""
+
+    def setup_method(self):
+        ParserRegistry.reset()
+
+    def _make_diff(self) -> DiffResult:
+        fd = FileDiff(path="module.py", status=FileStatus.MODIFIED)
+        fd.symbol_changes.append(SymbolChange(
+            symbol_name="important_func",
+            symbol_kind="function",
+            change_type="removed",
+            old_signature="def important_func(x):",
+        ))
+        return DiffResult(source_a="a", source_b="b", file_diffs=[fd])
+
+    def test_llm_insights_are_merged(self):
+        """A valid LLM response should override the static verdict/severity."""
+        provider = _FakeProvider(LLMResponse(
+            reasoning="Fonction morte, aucun appelant.",
+            severity=Severity.INFO,
+            verdict=Verdict.SAFE,
+            summary="Suppression sans impact.",
+        ))
+        report = ImpactAnalyzer(self._make_diff()).analyze_with_llm(provider)
+
+        item = report.items[0]
+        assert provider.calls == 1
+        assert item.verdict == Verdict.SAFE
+        assert item.severity == Severity.INFO
+        assert item.llm_reasoning == "Fonction morte, aucun appelant."
+
+    def test_unparseable_response_keeps_static_verdict(self):
+        """A non-JSON LLM response must not silently blank the item."""
+        provider = _FakeProvider(LLMResponse(raw="désolé, je ne peux pas", parsed_ok=False))
+        report = ImpactAnalyzer(self._make_diff()).analyze_with_llm(provider)
+
+        item = report.items[0]
+        assert item.verdict == Verdict.RISK  # Static verdict preserved
+        assert "non exploitable" in item.llm_reasoning
+
+    def test_provider_exception_is_reported_per_item(self):
+        """An LLM error should keep the static verdict and note the failure."""
+        provider = _FakeProvider(exc=RuntimeError("timeout"))
+        report = ImpactAnalyzer(self._make_diff()).analyze_with_llm(provider)
+
+        item = report.items[0]
+        assert item.verdict == Verdict.RISK
+        assert "Analyse LLM ignorée" in item.llm_reasoning
+
+    def test_should_cancel_stops_before_llm_calls(self):
+        """When cancellation is requested, no LLM call should be made."""
+        provider = _FakeProvider(LLMResponse(verdict=Verdict.SAFE))
+        report = ImpactAnalyzer(self._make_diff()).analyze_with_llm(
+            provider, should_cancel=lambda: True
+        )
+
+        assert provider.calls == 0
+        assert report.items[0].verdict == Verdict.RISK  # Static verdict preserved

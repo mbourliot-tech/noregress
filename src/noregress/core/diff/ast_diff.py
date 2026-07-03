@@ -17,6 +17,10 @@ from noregress.core.parser.registry import ParserRegistry
 # Minimum body similarity (after substituting the new name for the old one)
 # for a removed+added pair to be reported as a rename.
 _RENAME_SIMILARITY_THRESHOLD = 0.85
+# Fuzzy matching is unreliable on tiny bodies (e.g. `return a * b` vs
+# `return a - b` are 97% similar yet semantically different functions), so
+# bodies shorter than this require an exact match after name substitution.
+_MIN_FUZZY_RENAME_LINES = 3
 
 
 def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str) -> None:
@@ -140,7 +144,15 @@ def _detect_symbol_renames(
             substituted = re.sub(
                 rf"\b{re.escape(old_sym['name'])}\b", new_sym["name"], old_body
             )
-            ratio = difflib.SequenceMatcher(None, substituted, new_body).ratio()
+            if substituted == new_body:
+                ratio = 1.0
+            elif (
+                min(len(substituted.splitlines()), len(new_body.splitlines()))
+                < _MIN_FUZZY_RENAME_LINES
+            ):
+                continue  # Body too small for fuzzy matching — exact only
+            else:
+                ratio = difflib.SequenceMatcher(None, substituted, new_body).ratio()
             if ratio > best_ratio:
                 best_ratio = ratio
                 best_idx = i
