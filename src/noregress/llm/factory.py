@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 
 from noregress.config.settings import LLMConfig
 from noregress.core.impact.analyzer import Severity, Verdict
@@ -86,6 +87,29 @@ _MODELS_NO_TEMPERATURE: set[str] = {
     # DeepSeek — reasoner (thinking mode)
     "deepseek-reasoner",
 }
+
+
+# Retry policy for transient LLM failures (network, timeout, rate limit).
+_MAX_ATTEMPTS = 3
+_RETRY_BASE_DELAY = 2.0  # seconds, doubled at each attempt
+
+
+def _is_transient_error(exc: Exception) -> bool:
+    """True for errors worth retrying — never auth/quota/bad-request."""
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    try:
+        import litellm
+
+        return isinstance(exc, (
+            litellm.exceptions.Timeout,
+            litellm.exceptions.APIConnectionError,
+            litellm.exceptions.RateLimitError,
+            litellm.exceptions.InternalServerError,
+            litellm.exceptions.ServiceUnavailableError,
+        ))
+    except (ImportError, AttributeError):
+        return False
 
 
 def supports_temperature(provider: str, model: str) -> bool:
@@ -203,11 +227,28 @@ class LiteLLMProvider(LLMProvider):
         return kwargs
 
     def analyze(self, prompt: str) -> LLMResponse:
-        """Send the prompt to the LLM and return a structured response."""
+        """Send the prompt to the LLM and return a structured response.
+
+        Transient failures (timeout, network, rate limit) are retried up to
+        ``_MAX_ATTEMPTS`` times with exponential backoff; other errors
+        (auth, bad request) are raised immediately.
+        """
         import litellm
 
         kwargs = self._build_kwargs([{"role": "user", "content": prompt}])
-        response = litellm.completion(**kwargs)
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
+            try:
+                response = litellm.completion(**kwargs)
+                break
+            except Exception as exc:
+                if attempt >= _MAX_ATTEMPTS or not _is_transient_error(exc):
+                    raise
+                delay = _RETRY_BASE_DELAY * (2 ** (attempt - 1))
+                logger.warning(
+                    "LLM call failed (attempt %d/%d): %s — retrying in %.0fs",
+                    attempt, _MAX_ATTEMPTS, exc, delay,
+                )
+                time.sleep(delay)
         raw_text = response.choices[0].message.content
 
         # Parse structured JSON from the response.

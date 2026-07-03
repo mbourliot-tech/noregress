@@ -234,3 +234,45 @@ class TestLiteLLMProviderAnalyze:
         assert response.verdict is None
         assert response.severity is None
         assert response.summary == "ok"
+
+    def test_transient_error_is_retried(self):
+        from unittest.mock import patch
+
+        raw = '{"verdict": "safe", "summary": "ok"}'
+        provider = self._make_provider()
+        with patch(
+            "litellm.completion",
+            side_effect=[TimeoutError("réseau"), self._completion_result(raw)],
+        ) as mock_completion, patch("noregress.llm.factory.time.sleep") as mock_sleep:
+            response = provider.analyze("prompt")
+
+        assert mock_completion.call_count == 2
+        assert mock_sleep.called
+        assert response.verdict == Verdict.SAFE
+
+    def test_non_transient_error_raises_immediately(self):
+        import pytest
+        from unittest.mock import patch
+
+        provider = self._make_provider()
+        with patch(
+            "litellm.completion", side_effect=ValueError("clé API invalide")
+        ) as mock_completion, patch("noregress.llm.factory.time.sleep") as mock_sleep:
+            with pytest.raises(ValueError):
+                provider.analyze("prompt")
+
+        assert mock_completion.call_count == 1
+        assert not mock_sleep.called
+
+    def test_exhausted_retries_raise_last_error(self):
+        import pytest
+        from unittest.mock import patch
+
+        provider = self._make_provider()
+        with patch(
+            "litellm.completion", side_effect=TimeoutError("toujours en panne")
+        ) as mock_completion, patch("noregress.llm.factory.time.sleep"):
+            with pytest.raises(TimeoutError):
+                provider.analyze("prompt")
+
+        assert mock_completion.call_count == 3
