@@ -114,7 +114,98 @@ class TestASTDiff:
 
         changes = fd.symbol_changes
         added = [c for c in changes if c.change_type == "added"]
-        assert any(c.symbol_name == "method_b" for c in added)
+        assert any(c.symbol_name == "Foo.method_b" for c in added)
+        assert all(c.symbol_kind == "method" for c in added if "method_b" in c.symbol_name)
+
+    def test_homonym_methods_in_different_classes(self):
+        """Removing ClassA.run while ClassB.run exists must be detected."""
+        old_code = (
+            "class ClassA:\n"
+            "    def run(self):\n"
+            "        return 'a'\n"
+            "\n"
+            "class ClassB:\n"
+            "    def run(self):\n"
+            "        return 'b'\n"
+        )
+        new_code = (
+            "class ClassA:\n"
+            "    pass\n"
+            "\n"
+            "class ClassB:\n"
+            "    def run(self):\n"
+            "        return 'b'\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        removed = [c for c in fd.symbol_changes if c.change_type == "removed"]
+        assert [c.symbol_name for c in removed] == ["ClassA.run"]
+
+    def test_multiline_signature_change_detected(self):
+        """Adding a parameter on a wrapped line IS a signature change."""
+        old_code = (
+            "def process(\n"
+            "    data,\n"
+            "    verbose=False,\n"
+            "):\n"
+            "    return data\n"
+        )
+        new_code = (
+            "def process(\n"
+            "    data,\n"
+            "    verbose=False,\n"
+            "    dry_run=False,\n"
+            "):\n"
+            "    return data\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        sig_changed = [c for c in fd.symbol_changes if c.change_type == "signature_changed"]
+        assert len(sig_changed) == 1
+        assert "dry_run" in (sig_changed[0].new_signature or "")
+
+    def test_signature_reformat_is_not_a_signature_change(self):
+        """Rewrapping the signature without changing parameters is cosmetic."""
+        old_code = "def process(data, verbose=False):\n    return data\n"
+        new_code = (
+            "def process(\n"
+            "    data,\n"
+            "    verbose=False,\n"
+            "):\n"
+            "    return data\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        sig_changed = [c for c in fd.symbol_changes if c.change_type == "signature_changed"]
+        assert sig_changed == []
+
+    def test_decorator_change_detected(self):
+        """Removing a decorator changes the contract — must be visible."""
+        old_code = (
+            "class Foo:\n"
+            "    @property\n"
+            "    def value(self):\n"
+            "        return self._value\n"
+        )
+        new_code = (
+            "class Foo:\n"
+            "    def value(self):\n"
+            "        return self._value\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        sig_changed = [c for c in fd.symbol_changes if c.change_type == "signature_changed"]
+        assert len(sig_changed) == 1
+        assert sig_changed[0].symbol_name == "Foo.value"
+        assert "@property" in (sig_changed[0].old_signature or "")
 
     def test_function_renamed(self):
         """A renamed function with an identical body is 'renamed', not removed+added."""

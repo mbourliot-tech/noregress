@@ -209,6 +209,9 @@ class ImpactAnalyzer:
                         if sc.change_type == "renamed" and sc.old_symbol_name
                         else sc.symbol_name
                     )
+                    # Symbol names are scope-qualified (Class.method) —
+                    # callers use the bare name.
+                    search_name = search_name.split(".")[-1]
                     refs = self.content_provider.search_references(search_name)
                     for ref in refs:
                         # Skip the file being analyzed (it's in the diff already)

@@ -106,6 +106,26 @@ _IDENTIFIER_TYPES = frozenset({
     "field_identifier", "constant",
 })
 
+# Ancestor node types that define a naming scope — used to build qualified
+# names like ``ClassA.method`` so homonyms in different classes don't collide.
+_SCOPE_TYPES = frozenset({
+    # Python
+    "function_definition", "class_definition",
+    # JS/TS/Java/C#
+    "function_declaration", "class_declaration", "method_definition",
+    "method_declaration",
+    # C++/Rust/Ruby/Go
+    "class_specifier", "function_item", "struct_item", "trait_item",
+    "impl_item", "class", "method", "module",
+})
+
+# Scope types that represent a class-like container (used to relabel a
+# nested "function" capture as a "method").
+_CLASS_SCOPE_TYPES = frozenset({
+    "class_definition", "class_declaration", "class_specifier",
+    "impl_item", "class", "struct_item", "trait_item",
+})
+
 
 class ParserRegistry:
     """Singleton registry for tree-sitter parsers and symbol extraction.
@@ -120,6 +140,7 @@ class ParserRegistry:
     def __init__(self) -> None:
         self._parsers: dict[str, Parser] = {}
         self._languages: dict[str, object] = {}
+        self._queries: dict[str, Query] = {}
 
     @classmethod
     def instance(cls) -> ParserRegistry:
@@ -174,11 +195,13 @@ class ParserRegistry:
         """Extract symbol definitions (functions, classes, methods) from source.
 
         Returns a list of dicts with keys:
-        - ``name``: symbol identifier
+        - ``name``: bare symbol identifier
+        - ``qualified_name``: scope-qualified identifier (e.g. "ClassA.method")
         - ``kind``: "function" | "method" | "class" | "struct" | "trait" | "type"
         - ``start_line``: 1-indexed line number
         - ``end_line``: 1-indexed end line number
-        - ``signature``: first line of the definition (heuristic)
+        - ``signature``: whitespace-normalized header from the AST
+          (up to the body, decorators included)
         - ``body_text``: full source text of the symbol (for body-change detection)
 
         Returns an empty list if no parser or query is available.
@@ -198,8 +221,10 @@ class ParserRegistry:
         try:
             source_bytes = content.encode("utf-8")
             tree = parser.parse(source_bytes)
-            lang_obj = self._languages[language]
-            query = Query(lang_obj, query_src)
+            query = self._queries.get(language)
+            if query is None:
+                query = Query(self._languages[language], query_src)
+                self._queries[language] = query
 
             # Use matches() to get grouped captures (definition + name together)
             cursor = QueryCursor(query)
@@ -252,17 +277,18 @@ class ParserRegistry:
             start_line = def_node.start_point.row + 1  # tree-sitter is 0-indexed
             end_line = def_node.end_point.row + 1
 
-            # Signature heuristic: first line of the definition
-            signature = (
-                lines[start_line - 1].strip()
-                if start_line <= len(lines)
-                else ""
-            )
+            signature = self._build_signature(def_node, source_bytes, lines, start_line)
             body_text = "\n".join(lines[start_line - 1 : end_line])
+            qualified_name, in_class = self._qualify_name(def_node, name_text, source_bytes)
+
+            # A "function" nested in a class-like scope is really a method
+            if def_kind == "function" and in_class:
+                def_kind = "method"
 
             symbols.append(
                 {
                     "name": name_text,
+                    "qualified_name": qualified_name,
                     "kind": def_kind,
                     "start_line": start_line,
                     "end_line": end_line,
@@ -272,6 +298,61 @@ class ParserRegistry:
             )
 
         return symbols
+
+    def _build_signature(
+        self, def_node, source_bytes: bytes, lines: list[str], start_line: int
+    ) -> str:
+        """Build a signature from the AST: everything before the body node.
+
+        Handles multi-line signatures (a parameter added on a wrapped line is
+        still a signature change) and normalizes whitespace (a pure reformat
+        is NOT a signature change). Python decorators — which live outside
+        the definition node — are prepended so a decorator change surfaces
+        as a signature change.
+        """
+        body_node = def_node.child_by_field_name("body")
+        if body_node is not None:
+            raw = source_bytes[def_node.start_byte : body_node.start_byte].decode(
+                "utf-8", errors="replace"
+            )
+        else:
+            # Fallback: first line of the definition
+            raw = lines[start_line - 1] if start_line <= len(lines) else ""
+        signature = " ".join(raw.split())
+
+        # Prepend decorators (Python: siblings inside decorated_definition)
+        parent = def_node.parent
+        if parent is not None and parent.type == "decorated_definition":
+            decorators = [
+                " ".join(self._node_text(child, source_bytes).split())
+                for child in parent.children
+                if child.type == "decorator"
+            ]
+            if decorators:
+                signature = " ".join(decorators) + " " + signature
+
+        return signature
+
+    def _qualify_name(
+        self, def_node, name_text: str, source_bytes: bytes
+    ) -> tuple[str, bool]:
+        """Build a scope-qualified name (``Outer.Class.method``) for a symbol.
+
+        Walks the ancestors and prepends the name of each enclosing scope.
+        Returns (qualified_name, is_inside_class).
+        """
+        parts = [name_text]
+        in_class = False
+        node = def_node.parent
+        while node is not None:
+            if node.type in _SCOPE_TYPES:
+                name_child = node.child_by_field_name("name") or node.child_by_field_name("type")
+                if name_child is not None:
+                    parts.append(self._node_text(name_child, source_bytes))
+                if node.type in _CLASS_SCOPE_TYPES:
+                    in_class = True
+            node = node.parent
+        return ".".join(reversed(parts)), in_class
 
     @staticmethod
     def _node_text(node, source_bytes: bytes) -> str:

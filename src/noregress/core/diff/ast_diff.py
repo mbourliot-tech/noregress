@@ -37,8 +37,9 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
     old_symbols = registry.extract_symbols(file_diff.path, old_content)
     new_symbols = registry.extract_symbols(file_diff.path, new_content)
 
-    old_map = {s["name"]: s for s in old_symbols}
-    new_map = {s["name"]: s for s in new_symbols}
+    # Index by qualified name so homonyms in different scopes don't collide
+    old_map = {s["qualified_name"]: s for s in old_symbols}
+    new_map = {s["qualified_name"]: s for s in new_symbols}
 
     removed_syms = [s for name, s in old_map.items() if name not in new_map]
     added_syms = [s for name, s in new_map.items() if name not in old_map]
@@ -48,14 +49,14 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
     renamed_new_names = set(renames.values())
 
     for old_sym in removed_syms:
-        new_name = renames.get(old_sym["name"])
-        if new_name is not None:
-            new_sym = new_map[new_name]
+        new_qname = renames.get(old_sym["qualified_name"])
+        if new_qname is not None:
+            new_sym = new_map[new_qname]
             file_diff.symbol_changes.append(SymbolChange(
-                symbol_name=new_name,
+                symbol_name=new_qname,
                 symbol_kind=new_sym["kind"],
                 change_type="renamed",
-                old_symbol_name=old_sym["name"],
+                old_symbol_name=old_sym["qualified_name"],
                 old_line=old_sym.get("start_line"),
                 new_line=new_sym.get("start_line"),
                 old_signature=old_sym.get("signature"),
@@ -63,7 +64,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
             ))
         else:
             file_diff.symbol_changes.append(SymbolChange(
-                symbol_name=old_sym["name"],
+                symbol_name=old_sym["qualified_name"],
                 symbol_kind=old_sym["kind"],
                 change_type="removed",
                 old_line=old_sym.get("start_line"),
@@ -72,10 +73,10 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
 
     # Detect added symbols (those not consumed by a rename)
     for new_sym in added_syms:
-        if new_sym["name"] in renamed_new_names:
+        if new_sym["qualified_name"] in renamed_new_names:
             continue
         file_diff.symbol_changes.append(SymbolChange(
-            symbol_name=new_sym["name"],
+            symbol_name=new_sym["qualified_name"],
             symbol_kind=new_sym["kind"],
             change_type="added",
             new_line=new_sym.get("start_line"),
@@ -87,7 +88,9 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
         old_sym = old_map.get(name)
         if old_sym is None:
             continue
-        sig_changed = old_sym.get("signature") != new_sym.get("signature")
+        sig_changed = _canonical_signature(old_sym.get("signature")) != _canonical_signature(
+            new_sym.get("signature")
+        )
         body_changed = old_sym.get("body_text") != new_sym.get("body_text")
 
         if sig_changed:
@@ -110,6 +113,20 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
             ))
 
 
+def _canonical_signature(sig: str | None) -> str:
+    """Canonical form for signature comparison — immune to reformatting.
+
+    Collapses whitespace, strips spaces around delimiters and drops a
+    trailing comma before a closing paren, so that rewrapping a parameter
+    list is not reported as a signature change.
+    """
+    if not sig:
+        return ""
+    s = " ".join(sig.split())
+    s = re.sub(r"\s*([(),:\[\]{}=])\s*", r"\1", s)
+    return s.replace(",)", ")")
+
+
 def _detect_symbol_renames(
     removed_syms: list[dict], added_syms: list[dict]
 ) -> dict[str, str]:
@@ -120,7 +137,7 @@ def _detect_symbol_renames(
     scores ~1.0, so small additional edits still pass the threshold.
     Greedy best-match; each added symbol is consumed at most once.
 
-    Returns {old_name: new_name}.
+    Returns {old_qualified_name: new_qualified_name}.
     """
     renames: dict[str, str] = {}
     if not removed_syms or not added_syms:
@@ -158,6 +175,6 @@ def _detect_symbol_renames(
                 best_idx = i
 
         if best_idx is not None and best_ratio >= _RENAME_SIMILARITY_THRESHOLD:
-            renames[old_sym["name"]] = available.pop(best_idx)["name"]
+            renames[old_sym["qualified_name"]] = available.pop(best_idx)["qualified_name"]
 
     return renames
