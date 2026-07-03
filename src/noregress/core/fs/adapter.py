@@ -13,6 +13,7 @@ from pathlib import Path
 import pathspec
 
 from noregress.core.diff.models import FileStatus
+from noregress.utils.text import decode_text
 
 logger = logging.getLogger(__name__)
 
@@ -68,12 +69,17 @@ class FSAdapter:
     # --- Content reading ------------------------------------------------------
 
     @staticmethod
-    def _read_file(path: Path) -> str | None:
-        """Read a file as text. Returns None if binary or unreadable."""
+    def _read_bytes(path: Path) -> bytes | None:
+        """Read raw file bytes. Returns None if unreadable."""
         try:
-            return path.read_text(encoding="utf-8", errors="replace")
-        except (OSError, UnicodeDecodeError):
+            return path.read_bytes()
+        except OSError:
             return None
+
+    @classmethod
+    def _read_file(cls, path: Path) -> str | None:
+        """Read a file as normalized text. Returns None if binary or unreadable."""
+        return decode_text(cls._read_bytes(path))
 
     # --- Changed files --------------------------------------------------------
 
@@ -116,10 +122,18 @@ class FSAdapter:
 
         # Check common files for modifications
         for path in sorted(common):
-            content_a = self._read_file(files_a[path])
-            content_b = self._read_file(files_b[path])
-            if content_a != content_b:
+            bytes_a = self._read_bytes(files_a[path])
+            bytes_b = self._read_bytes(files_b[path])
+            if bytes_a == bytes_b:
+                continue
+            content_a = decode_text(bytes_a)
+            content_b = decode_text(bytes_b)
+            if content_a is None or content_b is None:
+                # Binary on either side — bytes differ, so it changed
                 results.append((path, FileStatus.MODIFIED, None))
+            elif content_a != content_b:
+                results.append((path, FileStatus.MODIFIED, None))
+            # else: only line endings differ — not a real modification
 
         return results
 

@@ -16,6 +16,7 @@ from pathlib import Path
 import pathspec
 
 from noregress.core.git import GitAdapter
+from noregress.utils.text import decode_text
 
 logger = logging.getLogger(__name__)
 
@@ -206,11 +207,11 @@ class FSContentProvider(ContentProvider):
         return files
 
     def get_content(self, file_path: str) -> str | None:
-        """Read a file from the directory."""
+        """Read a file from the directory. None if binary or unreadable."""
         full_path = self.root / file_path
         try:
-            return full_path.read_text(encoding="utf-8", errors="replace")
-        except (OSError, UnicodeDecodeError):
+            return decode_text(full_path.read_bytes())
+        except OSError:
             return None
 
 
@@ -249,11 +250,12 @@ class ZipContentProvider(ContentProvider):
         return files
 
     def get_content(self, file_path: str) -> str | None:
-        """Read a file from the ZIP."""
+        """Read a file from the ZIP. None if binary or unreadable."""
+        import zipfile
+
         try:
-            data = self._zf.read(file_path)
-            return data.decode("utf-8", errors="replace")
-        except (KeyError, Exception):
+            return decode_text(self._zf.read(file_path))
+        except (KeyError, zipfile.BadZipFile, RuntimeError, OSError):
             return None
 
 

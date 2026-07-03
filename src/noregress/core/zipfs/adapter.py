@@ -14,6 +14,7 @@ from pathlib import Path
 import pathspec
 
 from noregress.core.diff.models import FileStatus
+from noregress.utils.text import decode_text
 
 logger = logging.getLogger(__name__)
 
@@ -87,13 +88,17 @@ class ZipAdapter:
     # --- Content reading ------------------------------------------------------
 
     @staticmethod
-    def _read_from_zip(zf: zipfile.ZipFile, internal_name: str) -> str | None:
-        """Read a file's content from a ZipFile. Returns None if binary/unreadable."""
+    def _read_bytes_from_zip(zf: zipfile.ZipFile, internal_name: str) -> bytes | None:
+        """Read raw bytes from a ZipFile. Returns None if unreadable."""
         try:
-            data = zf.read(internal_name)
-            return data.decode("utf-8", errors="replace")
+            return zf.read(internal_name)
         except (KeyError, zipfile.BadZipFile, RuntimeError):
             return None
+
+    @classmethod
+    def _read_from_zip(cls, zf: zipfile.ZipFile, internal_name: str) -> str | None:
+        """Read a file's content from a ZipFile. Returns None if binary/unreadable."""
+        return decode_text(cls._read_bytes_from_zip(zf, internal_name))
 
     # --- Changed files --------------------------------------------------------
 
@@ -135,10 +140,18 @@ class ZipAdapter:
                 results.append((path, FileStatus.ADDED, None))
 
         for path in sorted(common):
-            content_a = self._read_from_zip(self._zip_a, files_a[path])
-            content_b = self._read_from_zip(self._zip_b, files_b[path])
-            if content_a != content_b:
+            bytes_a = self._read_bytes_from_zip(self._zip_a, files_a[path])
+            bytes_b = self._read_bytes_from_zip(self._zip_b, files_b[path])
+            if bytes_a == bytes_b:
+                continue
+            content_a = decode_text(bytes_a)
+            content_b = decode_text(bytes_b)
+            if content_a is None or content_b is None:
+                # Binary on either side — bytes differ, so it changed
                 results.append((path, FileStatus.MODIFIED, None))
+            elif content_a != content_b:
+                results.append((path, FileStatus.MODIFIED, None))
+            # else: only line endings differ — not a real modification
 
         return results
 

@@ -251,8 +251,9 @@ class TestLiteLLMProviderAnalyze:
         assert response.verdict == Verdict.SAFE
 
     def test_non_transient_error_raises_immediately(self):
-        import pytest
         from unittest.mock import patch
+
+        import pytest
 
         provider = self._make_provider()
         with patch(
@@ -265,8 +266,9 @@ class TestLiteLLMProviderAnalyze:
         assert not mock_sleep.called
 
     def test_exhausted_retries_raise_last_error(self):
-        import pytest
         from unittest.mock import patch
+
+        import pytest
 
         provider = self._make_provider()
         with patch(

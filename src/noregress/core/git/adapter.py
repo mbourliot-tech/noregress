@@ -12,6 +12,7 @@ from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
 from noregress.core.diff.models import FileStatus
+from noregress.utils.text import decode_text
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ class GitAdapter:
             commit = self.repo.commit(ref)
             blob = commit.tree / file_path
             data = blob.data_stream.read()
-            return data.decode("utf-8", errors="replace")
+            return decode_text(data)
         except (KeyError, AttributeError, GitCommandError):
             return None
 
