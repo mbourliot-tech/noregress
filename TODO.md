@@ -3,6 +3,28 @@
 Classé par impact décroissant. Contexte : audit complet (core / UI / LLM-export-tests)
 suivi de deux vagues de corrections (9 commits, 132 tests verts au moment d'écrire).
 
+## 0. Croisement avec les tests — PRIORITÉ 1 (but principal de l'outil)
+
+But utilisateur : trouver les régressions résiduelles **après** que les tests sont passés,
+lors d'un passage de version. Une régression qui survit à la suite de tests se cache par
+définition dans du code modifié non couvert — l'outil doit croiser le diff avec les tests.
+
+- [ ] **Croiser le diff avec la couverture** : exécuter la suite de tests de la version B avec
+      mesure de couverture (Python d'abord : `coverage.py`, rapport JSON → lignes exercées),
+      puis croiser avec les symboles modifiés. Sortie : « N symboles modifiés, dont X jamais
+      exercés par un test » — ces X passent en tête du verdict. Meilleur rapport signal/effort.
+- [ ] **Comparaison comportementale A/B ciblée** : identifier les tests qui exercent les symboles
+      modifiés, les exécuter sur les deux versions, comparer. Un test vert en A et rouge en B
+      est une régression *prouvée*, plus un risque estimé.
+- [ ] **Suggestions de tests ciblées** : pour les symboles modifiés non couverts, faire proposer
+      au LLM des cas de test à partir du diff (le prompt contient déjà ancien code, nouveau code
+      et appelants).
+- [ ] **Scénario mise à jour de dépendance** : comparer les deux versions de la dépendance mais
+      chercher les usages de l'API modifiée dans le projet *utilisateur* (le content provider doit
+      pouvoir pointer vers un 3e arbre : le code appelant).
+- [ ] Prérequis pratique : **mode CLI headless** produisant le rapport Markdown sans UI, pour
+      intégrer tout ça en CI à chaque montée de version.
+
 ## 1. Analyse d'impact — précision
 
 - [ ] **Surcharges homonymes** : deux symboles de même nom qualifié (surcharges C++/Java/TS)
