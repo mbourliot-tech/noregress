@@ -194,3 +194,49 @@ class TestSupportsTemperature:
         """Model names with provider prefixes should be handled correctly."""
         assert supports_temperature("ollama", "ollama/qwen2.5-coder:7b") is True
         assert supports_temperature("openai", "openai/o3") is False
+
+
+class TestFileFallbackEncryption:
+    """The fallback file must not hold the key in clear text on Windows."""
+
+    def test_stored_file_does_not_contain_plaintext_key(self, tmp_path):
+        import json
+        import sys
+
+        secrets_file = tmp_path / "secrets.json"
+        with patch.object(secrets, "_SECRETS_DIR", tmp_path), \
+             patch.object(secrets, "_SECRETS_FILE", secrets_file), \
+             patch.object(secrets, "_keyring_available", False):
+            secrets.store_api_key("openai", "sk-super-secret-123")
+
+            raw = secrets_file.read_text(encoding="utf-8")
+            if sys.platform == "win32":
+                assert "sk-super-secret-123" not in raw
+                assert "dpapi" in json.loads(raw)["api_key.openai"]
+            # Roundtrip must work on every platform
+            assert secrets.get_api_key("openai") == "sk-super-secret-123"
+
+    def test_legacy_plaintext_value_still_readable(self, tmp_path):
+        import json
+
+        secrets_file = tmp_path / "secrets.json"
+        secrets_file.write_text(
+            json.dumps({"api_key.openai": "legacy-plain-key"}), encoding="utf-8"
+        )
+        with patch.object(secrets, "_SECRETS_DIR", tmp_path), \
+             patch.object(secrets, "_SECRETS_FILE", secrets_file), \
+             patch.object(secrets, "_keyring_available", False):
+            assert secrets.get_api_key("openai") == "legacy-plain-key"
+
+    def test_corrupt_dpapi_value_returns_none(self, tmp_path):
+        import json
+
+        secrets_file = tmp_path / "secrets.json"
+        secrets_file.write_text(
+            json.dumps({"api_key.openai": {"dpapi": "cGFzLXVuLXZyYWktYmxvYg=="}}),
+            encoding="utf-8",
+        )
+        with patch.object(secrets, "_SECRETS_DIR", tmp_path), \
+             patch.object(secrets, "_SECRETS_FILE", secrets_file), \
+             patch.object(secrets, "_keyring_available", False):
+            assert secrets.get_api_key("openai") is None

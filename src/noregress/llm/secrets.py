@@ -11,8 +11,10 @@ The JSON settings file never contains the actual key — only the
 
 from __future__ import annotations
 
+import base64
 import logging
 import os
+import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -120,12 +122,84 @@ def is_keyring_available() -> bool:
     return _keyring_available
 
 
+# --- Windows DPAPI ------------------------------------------------------------
+# On Windows, chmod 0o600 is a no-op, so the fallback file would otherwise
+# hold the key in clear text. DPAPI (CryptProtectData) encrypts it with the
+# current user's credentials — no extra dependency, decryptable only by the
+# same Windows user on the same machine.
+
+
+def _dpapi_crypt(data: bytes, encrypt: bool) -> bytes | None:
+    """Encrypt or decrypt bytes with Windows DPAPI. None on failure/non-Windows."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class _DataBlob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(data, len(data))
+    blob_in = _DataBlob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    blob_out = _DataBlob()
+    func = (
+        ctypes.windll.crypt32.CryptProtectData
+        if encrypt
+        else ctypes.windll.crypt32.CryptUnprotectData
+    )
+    if not func(ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)):
+        return None
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+
+
+def _encode_secret(api_key: str) -> dict | str | None:
+    """Encode a secret for file storage.
+
+    Windows → DPAPI-encrypted dict; other platforms → plain string
+    (protected by chmod 0o600). Returns None if encryption fails on
+    Windows — better to refuse than to write the key in clear text.
+    """
+    if sys.platform != "win32":
+        return api_key
+    encrypted = _dpapi_crypt(api_key.encode("utf-8"), encrypt=True)
+    if encrypted is None:
+        return None
+    return {"dpapi": base64.b64encode(encrypted).decode("ascii")}
+
+
+def _decode_secret(value: dict | str | None) -> str | None:
+    """Decode a stored secret (DPAPI dict or legacy plain string)."""
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        b64 = value.get("dpapi")
+        if not b64:
+            return None
+        try:
+            decrypted = _dpapi_crypt(base64.b64decode(b64), encrypt=False)
+        except (ValueError, OSError):
+            return None
+        return decrypted.decode("utf-8") if decrypted is not None else None
+    return value
+
+
 # --- File fallback ------------------------------------------------------------
 
 
 def _store_in_file(key_id: str, api_key: str) -> None:
     """Store a secret in the fallback file (used when keyring is unavailable)."""
     import json
+
+    encoded = _encode_secret(api_key)
+    if encoded is None:
+        logger.error(
+            "Chiffrement DPAPI indisponible — la clé API n'a PAS été stockée "
+            "(pas de stockage en clair sous Windows)."
+        )
+        return
 
     _SECRETS_DIR.mkdir(parents=True, exist_ok=True)
     data = {}
@@ -135,10 +209,11 @@ def _store_in_file(key_id: str, api_key: str) -> None:
         except (json.JSONDecodeError, OSError):
             data = {}
 
-    data[key_id] = api_key
+    data[key_id] = encoded
     _SECRETS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-    # Restrict file permissions (owner-only on Unix; no-op on Windows)
+    # Restrict file permissions (owner-only on Unix; no-op on Windows,
+    # where the DPAPI encryption above is the actual protection)
     try:
         os.chmod(_SECRETS_FILE, 0o600)
     except OSError:
@@ -155,7 +230,7 @@ def _get_from_file(key_id: str) -> str | None:
         return None
     try:
         data = json.loads(_SECRETS_FILE.read_text(encoding="utf-8"))
-        return data.get(key_id)
+        return _decode_secret(data.get(key_id))
     except (json.JSONDecodeError, OSError):
         return None
 
