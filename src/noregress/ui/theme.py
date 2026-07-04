@@ -94,3 +94,133 @@ def set_theme(name: str) -> None:
 def color(key: str) -> str:
     """Couleur hexadécimale de la palette active. KeyError si clé inconnue."""
     return _current[key]
+
+
+# Feuille de style globale du thème sombre (le clair = style système Qt).
+_DARK_STYLESHEET = """
+    QMainWindow { background-color: #1e1e1e; }
+    QWidget { color: #d4d4d4; }
+    QTreeView { background-color: #252526; border: none; }
+    QPlainTextEdit { background-color: #1e1e1e; border: 1px solid #3c3c3c; }
+    QListWidget { background-color: #252526; border: none; }
+    QToolBar { background-color: #2d2d30; border: none; spacing: 4px; padding: 4px; }
+    QToolBar QToolButton { padding: 4px 8px; border-radius: 3px; }
+    QToolBar QToolButton:hover { background-color: #3c3c3c; }
+    QStatusBar { background-color: #007acc; color: white; }
+    QLabel { color: #d4d4d4; }
+    QMenu { background-color: #252526; border: 1px solid #3c3c3c; padding: 4px; }
+    QMenu::item { padding: 6px 24px; border-radius: 3px; }
+    QMenu::item:selected { background-color: #3784cc; }
+    QMenu::separator { height: 1px; background: #3c3c3c; margin: 4px 8px; }
+    QProgressBar { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 2px; }
+    QProgressBar::chunk { background-color: #007acc; border-radius: 2px; }
+    QGroupBox { border: 1px solid #3c3c3c; border-radius: 4px; margin-top: 8px; padding-top: 8px; }
+    QGroupBox::title { color: #888; }
+    QRadioButton { padding: 2px; }
+    QRadioButton::indicator { width: 14px; height: 14px; }
+    QRadioButton::indicator:checked { background-color: #007acc; border-radius: 7px; }
+    QCheckBox { spacing: 6px; }
+    QCheckBox::indicator { width: 14px; height: 14px; border-radius: 2px; }
+    QCheckBox::indicator:checked { background-color: #007acc; border: 1px solid #007acc; }
+    QComboBox { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 3px; padding: 4px 8px; }
+    QComboBox:hover { border-color: #007acc; }
+    QComboBox::drop-down { border: none; width: 20px; }
+    QLineEdit { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 3px; padding: 4px 8px; }
+    QLineEdit:focus { border-color: #007acc; }
+    QSpinBox, QDoubleSpinBox { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 3px; padding: 2px 4px; }
+    QPushButton { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 3px; padding: 6px 16px; }
+    QPushButton:hover { background-color: #3c3c3c; border-color: #007acc; }
+    QPushButton:pressed { background-color: #007acc; }
+    QPushButton:disabled { color: #555; border-color: #333; }
+
+    /* Dock widgets — professional IDE look */
+    QDockWidget {
+        titlebar-close-icon: none;
+        titlebar-normal-icon: none;
+    }
+    QDockWidget::title {
+        background-color: #2d2d30;
+        border: none;
+        border-bottom: 1px solid #3c3c3c;
+        padding: 6px 12px;
+        font-weight: bold;
+        font-size: 12px;
+        color: #aaa;
+    }
+    QDockWidget::title:hover {
+        background-color: #333333;
+        color: #d4d4d4;
+    }
+    QDockWidget::close-button, QDockWidget::float-button {
+        border: none;
+        padding: 2px;
+        border-radius: 3px;
+    }
+    QDockWidget::close-button:hover, QDockWidget::float-button:hover {
+        background-color: #3c3c3c;
+    }
+
+    /* Scroll bars — professional IDE look */
+    QScrollBar:vertical {
+        background: #1e1e1e;
+        width: 12px;
+        margin: 0;
+        border: none;
+    }
+    QScrollBar::handle:vertical {
+        background: #424242;
+        min-height: 30px;
+        border-radius: 4px;
+        margin: 2px;
+    }
+    QScrollBar::handle:vertical:hover {
+        background: #4f4f4f;
+    }
+    QScrollBar::handle:vertical:pressed {
+        background: #007acc;
+    }
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+        height: 0;
+        background: none;
+        border: none;
+    }
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+        background: none;
+    }
+
+    QScrollBar:horizontal {
+        background: #1e1e1e;
+        height: 12px;
+        margin: 0;
+        border: none;
+    }
+    QScrollBar::handle:horizontal {
+        background: #424242;
+        min-width: 30px;
+        border-radius: 4px;
+        margin: 2px;
+    }
+    QScrollBar::handle:horizontal:hover {
+        background: #4f4f4f;
+    }
+    QScrollBar::handle:horizontal:pressed {
+        background: #007acc;
+    }
+    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+        width: 0;
+        background: none;
+        border: none;
+    }
+    QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+        background: none;
+    }
+
+    /* ScrollArea for docked widgets */
+    QScrollArea { border: none; background-color: transparent; }
+
+"""
+
+
+def stylesheet(name: str) -> str:
+    """Feuille de style globale de l'application pour le thème demandé."""
+    return _DARK_STYLESHEET if name != "light" else ""

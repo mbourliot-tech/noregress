@@ -38,8 +38,8 @@ from PySide6.QtWidgets import (
 
 from noregress.config.settings import Settings
 from noregress.core.diff.models import DiffResult, FileDiff
-from noregress.core.fs import FSAdapter
 from noregress.core.git import GitAdapter
+from noregress.ui.session import SourceSession
 from noregress.ui.widgets.file_tree import FileTreeModel
 from noregress.ui.widgets.ref_selector import RefSelectorDialog
 from noregress.ui.workers.diff_worker import DiffWorker
@@ -69,19 +69,9 @@ class MainWindow(QMainWindow):
 
         theme.set_theme(settings.theme)
 
-        # Source state
-        self._diff_result: DiffResult | None = None
-        self._impact_report = None  # ImpactReport (set after analysis)
-        self._coverage_trace = None  # CoverageTrace (set when a report is loaded)
-        # Scénario dépendance : projet appelant où chercher les usages
-        # (les deux sources comparées étant les versions de la dépendance)
-        self._project_dir: str | None = None
-        self._git_adapter: GitAdapter | None = None
-        self._fs_adapter: FSAdapter | None = None
-        self._zip_adapter = None  # ZipAdapter (set when comparing ZIPs)
-        self._source_type: str | None = None  # "git" or "folder"
-        self._ref_a: str | None = None
-        self._ref_b: str | None = None
+        # Toute la logique de session (source ouverte, résultats, fabriques)
+        # vit hors de la fenêtre — la MainWindow garde dialogues et câblage.
+        self.session = SourceSession(settings)
 
         # Worker state
         self._diff_worker: DiffWorker | None = None
@@ -360,130 +350,7 @@ class MainWindow(QMainWindow):
         from noregress.ui import theme
 
         theme.set_theme(self.settings.theme)
-        if self.settings.theme == "dark":
-            self.setStyleSheet("""
-                QMainWindow { background-color: #1e1e1e; }
-                QWidget { color: #d4d4d4; }
-                QTreeView { background-color: #252526; border: none; }
-                QPlainTextEdit { background-color: #1e1e1e; border: 1px solid #3c3c3c; }
-                QListWidget { background-color: #252526; border: none; }
-                QToolBar { background-color: #2d2d30; border: none; spacing: 4px; padding: 4px; }
-                QToolBar QToolButton { padding: 4px 8px; border-radius: 3px; }
-                QToolBar QToolButton:hover { background-color: #3c3c3c; }
-                QStatusBar { background-color: #007acc; color: white; }
-                QLabel { color: #d4d4d4; }
-                QMenu { background-color: #252526; border: 1px solid #3c3c3c; padding: 4px; }
-                QMenu::item { padding: 6px 24px; border-radius: 3px; }
-                QMenu::item:selected { background-color: #3784cc; }
-                QMenu::separator { height: 1px; background: #3c3c3c; margin: 4px 8px; }
-                QProgressBar { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 2px; }
-                QProgressBar::chunk { background-color: #007acc; border-radius: 2px; }
-                QGroupBox { border: 1px solid #3c3c3c; border-radius: 4px; margin-top: 8px; padding-top: 8px; }
-                QGroupBox::title { color: #888; }
-                QRadioButton { padding: 2px; }
-                QRadioButton::indicator { width: 14px; height: 14px; }
-                QRadioButton::indicator:checked { background-color: #007acc; border-radius: 7px; }
-                QCheckBox { spacing: 6px; }
-                QCheckBox::indicator { width: 14px; height: 14px; border-radius: 2px; }
-                QCheckBox::indicator:checked { background-color: #007acc; border: 1px solid #007acc; }
-                QComboBox { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 3px; padding: 4px 8px; }
-                QComboBox:hover { border-color: #007acc; }
-                QComboBox::drop-down { border: none; width: 20px; }
-                QLineEdit { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 3px; padding: 4px 8px; }
-                QLineEdit:focus { border-color: #007acc; }
-                QSpinBox, QDoubleSpinBox { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 3px; padding: 2px 4px; }
-                QPushButton { background-color: #2d2d30; border: 1px solid #3c3c3c; border-radius: 3px; padding: 6px 16px; }
-                QPushButton:hover { background-color: #3c3c3c; border-color: #007acc; }
-                QPushButton:pressed { background-color: #007acc; }
-                QPushButton:disabled { color: #555; border-color: #333; }
-
-                /* Dock widgets — professional IDE look */
-                QDockWidget {
-                    titlebar-close-icon: none;
-                    titlebar-normal-icon: none;
-                }
-                QDockWidget::title {
-                    background-color: #2d2d30;
-                    border: none;
-                    border-bottom: 1px solid #3c3c3c;
-                    padding: 6px 12px;
-                    font-weight: bold;
-                    font-size: 12px;
-                    color: #aaa;
-                }
-                QDockWidget::title:hover {
-                    background-color: #333333;
-                    color: #d4d4d4;
-                }
-                QDockWidget::close-button, QDockWidget::float-button {
-                    border: none;
-                    padding: 2px;
-                    border-radius: 3px;
-                }
-                QDockWidget::close-button:hover, QDockWidget::float-button:hover {
-                    background-color: #3c3c3c;
-                }
-
-                /* Scroll bars — professional IDE look */
-                QScrollBar:vertical {
-                    background: #1e1e1e;
-                    width: 12px;
-                    margin: 0;
-                    border: none;
-                }
-                QScrollBar::handle:vertical {
-                    background: #424242;
-                    min-height: 30px;
-                    border-radius: 4px;
-                    margin: 2px;
-                }
-                QScrollBar::handle:vertical:hover {
-                    background: #4f4f4f;
-                }
-                QScrollBar::handle:vertical:pressed {
-                    background: #007acc;
-                }
-                QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                    height: 0;
-                    background: none;
-                    border: none;
-                }
-                QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-                    background: none;
-                }
-
-                QScrollBar:horizontal {
-                    background: #1e1e1e;
-                    height: 12px;
-                    margin: 0;
-                    border: none;
-                }
-                QScrollBar::handle:horizontal {
-                    background: #424242;
-                    min-width: 30px;
-                    border-radius: 4px;
-                    margin: 2px;
-                }
-                QScrollBar::handle:horizontal:hover {
-                    background: #4f4f4f;
-                }
-                QScrollBar::handle:horizontal:pressed {
-                    background: #007acc;
-                }
-                QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
-                    width: 0;
-                    background: none;
-                    border: none;
-                }
-                QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-                    background: none;
-                }
-
-                /* ScrollArea for docked widgets */
-                QScrollArea { border: none; background-color: transparent; }
-            """)
-        else:
-            self.setStyleSheet("")
+        self.setStyleSheet(theme.stylesheet(self.settings.theme))
 
     def _set_theme(self, theme: str) -> None:
         """Switch the application theme."""
@@ -525,10 +392,11 @@ class MainWindow(QMainWindow):
         they click it without having selected a source. The export and
         analyze actions require a completed diff.
         """
+        has_diff = self.session.diff_result is not None
         self.action_run_diff.setEnabled(True)
-        self.action_analyze_impact.setEnabled(self._diff_result is not None)
-        self.action_export_html.setEnabled(self._diff_result is not None)
-        self.action_export_md.setEnabled(self._diff_result is not None)
+        self.action_analyze_impact.setEnabled(has_diff)
+        self.action_export_html.setEnabled(has_diff)
+        self.action_export_md.setEnabled(has_diff)
 
     # --- Source selection: Git ------------------------------------------------
 
@@ -553,7 +421,7 @@ class MainWindow(QMainWindow):
         self.settings.save()
 
         try:
-            self._git_adapter = GitAdapter(repo_path)
+            adapter = GitAdapter(repo_path)
         except Exception as exc:
             QMessageBox.critical(
                 self, "Error Opening Repository", f"Failed to open repository:\n{exc}"
@@ -561,24 +429,18 @@ class MainWindow(QMainWindow):
             return
 
         # Show the ref selector dialog
-        dialog = RefSelectorDialog(self._git_adapter, self)
+        dialog = RefSelectorDialog(adapter, self)
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
 
-        self._ref_a = dialog.selected_ref_a
-        self._ref_b = dialog.selected_ref_b
-        self._source_type = "git"
-        self._fs_adapter = None  # Clear any previous folder source
+        self.session.set_git_source(
+            adapter, dialog.selected_ref_a, dialog.selected_ref_b
+        )
 
         # Update UI
-        self.source_label.setText(
-            f"Repository: {repo_path}\n"
-            f"Source A (old): {self._ref_a}\n"
-            f"Source B (new): {self._ref_b}\n"
-            f"Click 'Run Diff' to compare."
-        )
+        self.source_label.setText(self.session.describe_source())
         self.status_label.setText(
-            f"Repository ready — {self._ref_a} → {self._ref_b}"
+            f"Repository ready — {self.session.ref_a} → {self.session.ref_b}"
         )
         self._update_action_states()
 
@@ -601,19 +463,9 @@ class MainWindow(QMainWindow):
         self.settings.last_folder_b = folder_b
         self.settings.save()
 
-        self._fs_adapter = FSAdapter(
-            folder_a, folder_b, ignore_patterns=self.settings.ignore_patterns
-        )
-        self._source_type = "folder"
-        self._ref_a = None
-        self._ref_b = None
-        self._git_adapter = None  # Clear any previous Git source
+        self.session.set_folder_source(folder_a, folder_b)
 
-        self.source_label.setText(
-            f"Folder A (old): {folder_a}\n"
-            f"Folder B (new): {folder_b}\n"
-            f"Click 'Run Diff' to compare."
-        )
+        self.source_label.setText(self.session.describe_source())
         self.status_label.setText("Two folders selected — ready to diff")
         self._update_action_states()
 
@@ -621,8 +473,6 @@ class MainWindow(QMainWindow):
 
     def _on_open_zips(self) -> None:
         """Open two ZIP archives for comparison."""
-        from noregress.core.zipfs import ZipAdapter
-
         zip_a, _ = QFileDialog.getOpenFileName(
             self,
             "Select ZIP Archive A (old version)",
@@ -652,27 +502,9 @@ class MainWindow(QMainWindow):
                 )
                 return
 
-        if self._zip_adapter is not None:
-            self._zip_adapter.close()
-        self._zip_adapter = ZipAdapter(
-            zip_a, zip_b, ignore_patterns=self.settings.ignore_patterns
-        )
-        self._source_type = "zip"
-        self._ref_a = None
-        self._ref_b = None
-        self._git_adapter = None
-        self._fs_adapter = None
+        self.session.set_zip_source(zip_a, zip_b)
 
-        # Show zip file names (short)
-        from pathlib import Path
-
-        name_a = Path(zip_a).name
-        name_b = Path(zip_b).name
-        self.source_label.setText(
-            f"Archive A (old): {name_a}\n"
-            f"Archive B (new): {name_b}\n"
-            f"Click 'Run Diff' to compare."
-        )
+        self.source_label.setText(self.session.describe_source())
         self.status_label.setText("Two ZIP archives selected — ready to diff")
         self._update_action_states()
 
@@ -680,61 +512,16 @@ class MainWindow(QMainWindow):
 
     def _on_run_diff(self) -> None:
         """Launch the diff worker in a background thread."""
-        if self._source_type is None:
-            QMessageBox.information(
-                self,
-                "No Source Selected",
-                "Please open a Git repository (File → Open Git Repository)\n"
-                "or two folders (File → Open Folders for Comparison)\n"
-                "or two ZIP archives (File → Open ZIP Archives)\n"
-                "before running a diff.",
-            )
+        error = self.session.validation_error()
+        if error is not None:
+            title, message = error
+            if self.session.source_type is None:
+                QMessageBox.information(self, title, message)
+            else:
+                QMessageBox.warning(self, title, message)
             return
 
-        if self._source_type == "git":
-            if not self._git_adapter or not self._ref_a or not self._ref_b:
-                QMessageBox.warning(
-                    self,
-                    "Incomplete Selection",
-                    "Refs are not fully selected. Please reopen the repository\n"
-                    "and select both Source A and Source B refs.",
-                )
-                return
-            worker = DiffWorker(
-                source_type="git",
-                ref_a=self._ref_a,
-                ref_b=self._ref_b,
-                git_adapter=self._git_adapter,
-                parent=self,
-            )
-        elif self._source_type == "folder":
-            if not self._fs_adapter:
-                QMessageBox.warning(
-                    self,
-                    "No Folders Selected",
-                    "Please select two folders to compare.",
-                )
-                return
-            worker = DiffWorker(
-                source_type="folder",
-                fs_adapter=self._fs_adapter,
-                parent=self,
-            )
-        elif self._source_type == "zip":
-            if not self._zip_adapter:
-                QMessageBox.warning(
-                    self,
-                    "No ZIP Archives Selected",
-                    "Please select two ZIP archives to compare.",
-                )
-                return
-            worker = DiffWorker(
-                source_type="zip",
-                zip_adapter=self._zip_adapter,
-                parent=self,
-            )
-        else:
-            return
+        worker = DiffWorker(**self.session.diff_worker_kwargs(), parent=self)
 
         # Connect signals
         worker.progress.connect(self._on_diff_progress)
@@ -763,11 +550,9 @@ class MainWindow(QMainWindow):
 
     def _on_diff_finished(self, result: DiffResult) -> None:
         """Handle a completed diff — populate the file tree and update UI."""
-        self._diff_result = result
+        # Un nouveau diff invalide l'analyse d'impact précédente (session)
+        self.session.set_diff_result(result)
         self._diff_worker = None
-
-        # A new diff invalidates any previous impact analysis
-        self._impact_report = None
         self.impact_panel.clear()
 
         self.progress_bar.setVisible(False)
@@ -860,8 +645,8 @@ class MainWindow(QMainWindow):
         llm_provider = self._create_llm_provider()
         dialog = ChatDialog(
             llm_provider=llm_provider,
-            diff_result=self._diff_result,
-            impact_report=self._impact_report,
+            diff_result=self.session.diff_result,
+            impact_report=self.session.impact_report,
             parent=self,
         )
         dialog.exec()
@@ -884,7 +669,7 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            self._coverage_trace = CoverageTrace.from_file(file_path)
+            self.session.coverage_trace = CoverageTrace.from_file(file_path)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(
                 self,
@@ -893,7 +678,7 @@ class MainWindow(QMainWindow):
             )
             return
 
-        n_files = len(self._coverage_trace.executed)
+        n_files = len(self.session.coverage_trace.executed)
         self.status_label.setText(
             f"Trace de couverture chargée ({n_files} fichier(s)) — "
             "relancez l'analyse d'impact pour croiser avec le diff"
@@ -907,15 +692,15 @@ class MainWindow(QMainWindow):
         clears the setting (back to searching in version B).
         """
         folder = QFileDialog.getExistingDirectory(
-            self, "Projet appelant (usages de la dépendance)", self._project_dir or ""
+            self, "Projet appelant (usages de la dépendance)", self.session.project_dir or ""
         )
         if not folder:
-            self._project_dir = None
+            self.session.project_dir = None
             self.status_label.setText(
                 "Projet appelant retiré — usages cherchés dans la version B"
             )
             return
-        self._project_dir = folder
+        self.session.project_dir = folder
         self.status_label.setText(
             f"Usages cherchés dans le projet appelant : {folder} — "
             "relancez l'analyse d'impact"
@@ -923,14 +708,14 @@ class MainWindow(QMainWindow):
 
     def _on_analyze_impact(self) -> None:
         """Launch the impact analysis worker (static + optional LLM)."""
-        if self._diff_result is None:
+        if self.session.diff_result is None:
             return
 
         # Determine whether to use LLM
         llm_provider = self._create_llm_provider()
 
         # Create a content provider so the analyzer can search the full codebase
-        content_provider = self._create_content_provider()
+        content_provider = self.session.create_content_provider()
 
         # Clear the impact panel immediately so the user sees something is happening
         self.impact_panel.clear()
@@ -951,10 +736,10 @@ class MainWindow(QMainWindow):
         from noregress.ui.workers.impact_worker import ImpactWorker
 
         worker = ImpactWorker(
-            diff_result=self._diff_result,
+            diff_result=self.session.diff_result,
             llm_provider=llm_provider,
             content_provider=content_provider,
-            coverage_trace=self._coverage_trace,
+            coverage_trace=self.session.coverage_trace,
             parent=self,
         )
 
@@ -969,45 +754,6 @@ class MainWindow(QMainWindow):
 
         self._impact_worker = worker
         worker.start()
-
-    def _create_content_provider(self):
-        """Create a ContentProvider for the current source.
-
-        For Git mode: reads files at ref_b (the "new" version).
-        For folder mode: reads files from folder_b (the "new" version).
-        For zip mode: reads files from zip_b (the "new" version).
-
-        This allows the impact analyzer to search the entire codebase
-        for references to changed symbols — not just the modified files.
-        """
-        from noregress.core.content_provider import create_content_provider
-
-        # Scénario dépendance : le projet appelant prime sur la version B
-        if self._project_dir:
-            return create_content_provider(
-                source_type="folder",
-                fs_dir=self._project_dir,
-                ignore_patterns=self.settings.ignore_patterns,
-            )
-        if self._source_type == "git" and self._git_adapter and self._ref_b:
-            return create_content_provider(
-                source_type="git",
-                git_adapter=self._git_adapter,
-                ref=self._ref_b,
-            )
-        elif self._source_type == "folder" and self._fs_adapter:
-            return create_content_provider(
-                source_type="folder",
-                fs_dir=str(self._fs_adapter.dir_b),
-                ignore_patterns=self.settings.ignore_patterns,
-            )
-        elif self._source_type == "zip" and self._zip_adapter:
-            return create_content_provider(
-                source_type="zip",
-                zip_path=str(self._zip_adapter.zip_b_path),
-                ignore_patterns=self.settings.ignore_patterns,
-            )
-        return None
 
     def _create_llm_provider(self):
         """Create an LLM provider from settings, or None if disabled.
@@ -1045,7 +791,7 @@ class MainWindow(QMainWindow):
     def _on_impact_finished(self, report) -> None:
         """Display the impact analysis results."""
         self._impact_worker = None
-        self._impact_report = report
+        self.session.impact_report = report
         self.progress_bar.setVisible(False)
         self.action_analyze_impact.setEnabled(True)
 
@@ -1113,7 +859,7 @@ class MainWindow(QMainWindow):
 
     def _on_export_html(self) -> None:
         """Export the current diff and impact results as an HTML report."""
-        if self._diff_result is None:
+        if self.session.diff_result is None:
             return
 
         file_path, _ = QFileDialog.getSaveFileName(
@@ -1128,7 +874,7 @@ class MainWindow(QMainWindow):
         try:
             from noregress.export.html_renderer import render_html
 
-            html_content = render_html(self._diff_result, self._impact_report)
+            html_content = render_html(self.session.diff_result, self.session.impact_report)
             Path(file_path).write_text(html_content, encoding="utf-8")
             self.status_label.setText(f"HTML report exported: {file_path}")
         except Exception as exc:
@@ -1138,7 +884,7 @@ class MainWindow(QMainWindow):
 
     def _on_export_markdown(self) -> None:
         """Export the current diff and impact results as a Markdown report."""
-        if self._diff_result is None:
+        if self.session.diff_result is None:
             return
 
         file_path, _ = QFileDialog.getSaveFileName(
@@ -1153,7 +899,7 @@ class MainWindow(QMainWindow):
         try:
             from noregress.export.html_renderer import render_markdown
 
-            md_content = render_markdown(self._diff_result, self._impact_report)
+            md_content = render_markdown(self.session.diff_result, self.session.impact_report)
             Path(file_path).write_text(md_content, encoding="utf-8")
             self.status_label.setText(f"Markdown report exported: {file_path}")
         except Exception as exc:
@@ -1204,13 +950,8 @@ class MainWindow(QMainWindow):
             self._impact_worker.quit()
             self._impact_worker.wait(3000)
 
-        # Close Git adapter if open
-        if self._git_adapter is not None:
-            self._git_adapter.close()
-
-        # Close ZIP adapter if open
-        if self._zip_adapter is not None:
-            self._zip_adapter.close()
+        # Close all source adapters
+        self.session.close()
 
         # Save window geometry and dock layout
         self._save_layout()
