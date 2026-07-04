@@ -49,14 +49,20 @@ class ContentProvider(ABC):
         """Read a file's content. Returns None if not found or binary."""
         ...
 
-    def search_references(self, symbol_name: str, max_results: int = 50) -> list[dict]:
+    def search_references(
+        self, symbol_name: str, max_results: int = 50
+    ) -> tuple[list[dict], bool]:
         """Search the codebase for references to a symbol.
 
-        Returns a list of dicts:
+        Returns ``(results, truncated)``. ``results`` is a list of dicts:
         - ``file``: file path
         - ``line``: 1-indexed line number
         - ``content``: the matching line text
         - ``context``: 3 lines around the match (for the LLM prompt)
+
+        ``truncated`` is True when the cap was reached and more references
+        exist — callers must surface it (to the LLM, the reports, the UI)
+        so the count is read as a lower bound, not an exhaustive list.
 
         When a tree-sitter grammar is available for the file, matches that
         live inside comments or string literals are discarded — only real
@@ -75,9 +81,12 @@ class ContentProvider(ABC):
         # Word-boundary regex to match the symbol name
         pattern = re.compile(rf"\b{re.escape(symbol_name)}\b")
         results: list[dict] = []
+        # Scan for one extra match: it distinguishes "exactly max_results
+        # references" from "the cap truncated the list".
+        limit = max_results + 1
 
         for file_path in self.list_files():
-            if len(results) >= max_results:
+            if len(results) >= limit:
                 break
 
             ext = Path(file_path).suffix.lower()
@@ -108,10 +117,11 @@ class ContentProvider(ABC):
                     "context": "\n".join(context_lines),
                 })
 
-                if len(results) >= max_results:
+                if len(results) >= limit:
                     break
 
-        return results
+        truncated = len(results) > max_results
+        return results[:max_results], truncated
 
     @staticmethod
     def _line_has_code_reference(pattern, line: str, tree, row: int) -> bool:

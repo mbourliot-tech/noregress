@@ -94,6 +94,9 @@ class ImpactItem:
     change_type: str
     summary: str
     affected_locations: list[str] = field(default_factory=list)
+    # True quand la recherche de références a atteint son cap : la liste
+    # ci-dessus est une borne inférieure, pas un inventaire exhaustif
+    references_truncated: bool = False
     recommendations: list[str] = field(default_factory=list)
     # Plan de recette : tests fonctionnels manuels ciblés (proposés par le LLM)
     manual_checks: list[str] = field(default_factory=list)
@@ -250,6 +253,7 @@ class ImpactAnalyzer:
                 # Search the full codebase for references to this symbol
                 affected: list[str] = []
                 caller_snippets: list[str] = []
+                refs_truncated = False
 
                 if self.content_provider is not None:
                     # For a rename, the risky callers are those still using
@@ -262,7 +266,7 @@ class ImpactAnalyzer:
                     # Symbol names are scope-qualified (Class.method) —
                     # callers use the bare name.
                     search_name = search_name.split(".")[-1]
-                    refs = self.content_provider.search_references(search_name)
+                    refs, refs_truncated = self.content_provider.search_references(search_name)
                     for ref in refs:
                         # Skip the file being analyzed (it's in the diff already)
                         if ref["file"] == fd.path:
@@ -300,6 +304,7 @@ class ImpactAnalyzer:
                         change_type=sc.change_type,
                         summary=self._build_static_summary(sc, affected),
                         affected_locations=affected,
+                        references_truncated=refs_truncated,
                         recommendations=self._build_recommendations(sc),
                         verdict=static_verdict,
                         old_code=old_code,
@@ -322,6 +327,7 @@ class ImpactAnalyzer:
                         change_type=sc.change_type,
                         summary=f"Corps de {sc.symbol_kind} '{sc.symbol_name}' modifié — en attente d'analyse LLM.",
                         affected_locations=affected,
+                        references_truncated=refs_truncated,
                         verdict=Verdict.UNDETERMINED,
                         old_code=old_code,
                         new_code=new_code,

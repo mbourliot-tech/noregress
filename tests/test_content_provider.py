@@ -17,7 +17,7 @@ class TestSearchReferences:
             "from lib import helper\n\nresult = helper(42)\n", encoding="utf-8"
         )
         provider = FSContentProvider(str(tmp_path))
-        refs = provider.search_references("helper")
+        refs, truncated = provider.search_references("helper")
 
         assert len(refs) == 2  # import + call
         assert all(r["file"] == "caller.py" for r in refs)
@@ -27,7 +27,7 @@ class TestSearchReferences:
             "# helper is deprecated, do not use\nx = 1\n", encoding="utf-8"
         )
         provider = FSContentProvider(str(tmp_path))
-        refs = provider.search_references("helper")
+        refs, truncated = provider.search_references("helper")
 
         assert refs == []
 
@@ -36,7 +36,7 @@ class TestSearchReferences:
             'MSG = "call helper for details"\n', encoding="utf-8"
         )
         provider = FSContentProvider(str(tmp_path))
-        refs = provider.search_references("helper")
+        refs, truncated = provider.search_references("helper")
 
         assert refs == []
 
@@ -45,7 +45,7 @@ class TestSearchReferences:
             "value = helper()  # helper computes the value\n", encoding="utf-8"
         )
         provider = FSContentProvider(str(tmp_path))
-        refs = provider.search_references("helper")
+        refs, truncated = provider.search_references("helper")
 
         assert len(refs) == 1
 
@@ -54,17 +54,35 @@ class TestSearchReferences:
             "Call helper before shutdown.\n", encoding="utf-8"
         )
         provider = FSContentProvider(str(tmp_path))
-        refs = provider.search_references("helper")
+        refs, truncated = provider.search_references("helper")
 
         assert len(refs) == 1
         assert refs[0]["file"] == "doc.md"
+
+    def test_cap_reached_reports_truncation(self, tmp_path):
+        lines = "\n".join(f"x{i} = helper({i})" for i in range(8))
+        (tmp_path / "many.py").write_text(lines + "\n", encoding="utf-8")
+        provider = FSContentProvider(str(tmp_path))
+        refs, truncated = provider.search_references("helper", max_results=5)
+
+        assert len(refs) == 5
+        assert truncated is True
+
+    def test_exactly_max_results_is_not_truncated(self, tmp_path):
+        lines = "\n".join(f"x{i} = helper({i})" for i in range(5))
+        (tmp_path / "exact.py").write_text(lines + "\n", encoding="utf-8")
+        provider = FSContentProvider(str(tmp_path))
+        refs, truncated = provider.search_references("helper", max_results=5)
+
+        assert len(refs) == 5
+        assert truncated is False
 
     def test_non_ascii_line_columns(self, tmp_path):
         (tmp_path / "unicode.py").write_text(
             'label = "éàü"  # café\nrésultat = helper(1)\n', encoding="utf-8"
         )
         provider = FSContentProvider(str(tmp_path))
-        refs = provider.search_references("helper")
+        refs, truncated = provider.search_references("helper")
 
         assert len(refs) == 1
         assert refs[0]["line"] == 2

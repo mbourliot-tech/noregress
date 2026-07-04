@@ -147,7 +147,7 @@ _HTML_TEMPLATE = """\
         {% endif %}
         {% if item.caller_code %}
         <div class="diff-block" style="margin: 8px 0;">
-            <div class="diff-header">Code des appelants ({{ item.affected_locations|length }} référence(s))</div>
+            <div class="diff-header">Code des appelants ({{ item.affected_locations|length }}{% if item.references_truncated %}+ (liste tronquée){% endif %} référence(s))</div>
             <div class="diff-content">
                 <div class="diff-pane"><pre>{{ item.caller_code }}</pre></div>
             </div>
@@ -312,7 +312,7 @@ Generated: {{ timestamp }}
 ```
 {% endif %}
 {% if item.caller_code %}
-**Code des appelants ({{ item.affected_locations|length }} référence(s)):**
+**Code des appelants ({{ item.affected_locations|length }}{% if item.references_truncated %}+ (liste tronquée){% endif %} référence(s)):**
 ```
 {{ item.caller_code }}
 ```

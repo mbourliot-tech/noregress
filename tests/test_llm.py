@@ -43,6 +43,54 @@ class TestPromptBuilder:
         assert "caller.py:10" in prompt
         assert "service.py:25" in prompt
 
+    def test_prompt_signals_truncated_references(self):
+        """A truncated reference list must be flagged as a lower bound."""
+        item = ImpactItem(
+            severity=Severity.WARNING,
+            file_path="api.py",
+            symbol_name="fetch_data",
+            symbol_kind="function",
+            change_type="signature_changed",
+            summary="Signature changed",
+            affected_locations=[f"caller.py:{i}" for i in range(50)],
+            references_truncated=True,
+        )
+        prompt = build_impact_prompt(item, "a", "b")
+
+        assert "TRONQUÉE" in prompt
+        assert "minimum" in prompt
+
+    def test_prompt_without_truncation_has_no_warning(self):
+        """A complete reference list must not carry the truncation warning."""
+        item = ImpactItem(
+            severity=Severity.WARNING,
+            file_path="api.py",
+            symbol_name="fetch_data",
+            symbol_kind="function",
+            change_type="signature_changed",
+            summary="Signature changed",
+            affected_locations=["caller.py:10"],
+        )
+        prompt = build_impact_prompt(item, "a", "b")
+
+        assert "TRONQUÉE" not in prompt
+
+    def test_prompt_notes_caller_snippet_cap(self):
+        """More references than snippets → the prompt says snippets are partial."""
+        item = ImpactItem(
+            severity=Severity.WARNING,
+            file_path="api.py",
+            symbol_name="fetch_data",
+            symbol_kind="function",
+            change_type="signature_changed",
+            summary="Signature changed",
+            affected_locations=[f"caller.py:{i}" for i in range(12)],
+            caller_code="// caller.py:1\nfetch_data()",
+        )
+        prompt = build_impact_prompt(item, "a", "b")
+
+        assert "extraits des 5 premiers appelants sur 12" in prompt
+
     def test_prompt_requests_json_output(self):
         """The prompt should instruct the LLM to respond in JSON."""
         item = ImpactItem(

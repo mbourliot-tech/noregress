@@ -103,6 +103,8 @@ class ImpactItemWidget(QFrame):
             loc_text = "📍 " + ", ".join(item.affected_locations[:5])
             if len(item.affected_locations) > 5:
                 loc_text += f" (+{len(item.affected_locations) - 5} autres)"
+            if item.references_truncated:
+                loc_text += " — liste tronquée, d'autres références existent"
             loc_label = QLabel(loc_text)
             loc_label.setWordWrap(True)
             loc_label.setStyleSheet("color: #88aacc; font-size: 11px; font-family: monospace;")

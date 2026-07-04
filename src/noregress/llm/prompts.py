@@ -79,13 +79,25 @@ def build_impact_prompt(item: ImpactItem, source_a: str, source_b: str) -> str:
     # --- Caller code snippets (the code that uses this symbol) ---
     if item.caller_code:
         context_parts.append("")
-        context_parts.append("### Code des appelants (fichiers qui utilisent ce symbole)")
+        title = "### Code des appelants (fichiers qui utilisent ce symbole)"
+        if len(item.affected_locations) > 5:
+            title += (
+                f" — extraits des 5 premiers appelants sur "
+                f"{len(item.affected_locations)}"
+            )
+        context_parts.append(title)
         context_parts.append(f"```{item.caller_code}\n```")
 
     # --- Known references / callers ---
     if item.affected_locations:
         context_parts.append("")
-        context_parts.append(f"### Références connues ({len(item.affected_locations)})")
+        count = str(len(item.affected_locations))
+        if item.references_truncated:
+            count += (
+                " — liste TRONQUÉE par la recherche : d'autres références "
+                "existent, traite ce nombre comme un minimum"
+            )
+        context_parts.append(f"### Références connues ({count})")
         for loc in item.affected_locations[:20]:
             context_parts.append(f"  - {loc}")
         if len(item.affected_locations) > 20:
