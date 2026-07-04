@@ -1,1 +1,1 @@
-"""Export sub-package — HTML and Markdown report generators."""
+"""Export sub-package — HTML, Markdown and JSON report generators."""

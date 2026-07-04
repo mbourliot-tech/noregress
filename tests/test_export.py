@@ -1,10 +1,15 @@
-"""Tests for the HTML and Markdown report renderers."""
+"""Tests for the HTML, Markdown and JSON report renderers."""
 
 from __future__ import annotations
 
+import json
+
+from noregress.core.abtest import ABTestResult
 from noregress.core.diff.models import DiffResult, FileDiff, FileStatus, SymbolChange
+from noregress.core.goldenrun import GoldenRunResult
 from noregress.core.impact.analyzer import ImpactItem, ImpactReport, Severity, Verdict
 from noregress.export.html_renderer import render_html, render_markdown
+from noregress.export.json_renderer import render_json
 
 
 def _make_test_diff_result() -> DiffResult:
@@ -186,6 +191,107 @@ class TestHTMLRenderer:
         html = render_html(result)
 
         assert "Generated:" in html
+
+
+class TestJsonRenderer:
+    """Tests for the machine-readable JSON report renderer."""
+
+    def test_valid_json_with_schema_and_sources(self):
+        doc = json.loads(render_json(_make_test_diff_result()))
+
+        assert doc["schema_version"] == 1
+        assert doc["source_a"] == "main@abc123"
+        assert doc["source_b"] == "feature@def456"
+
+    def test_files_with_statuses_and_symbol_changes(self):
+        doc = json.loads(render_json(_make_test_diff_result()))
+
+        assert doc["files_summary"] == {"modified": 1, "added": 1, "deleted": 1}
+        by_path = {f["path"]: f for f in doc["files"]}
+        assert by_path["src/util.py"]["status"] == "added"
+        sc = by_path["src/main.py"]["symbol_changes"][0]
+        assert sc["symbol_name"] == "greet"
+        assert sc["change_type"] == "signature_changed"
+        assert sc["new_signature"] == "def greet(name, greeting='Hello'):"
+
+    def test_without_impact_report_verdict_null(self):
+        doc = json.loads(render_json(_make_test_diff_result(), None))
+
+        assert doc["verdict"] is None
+        assert doc["impact"] is None
+        assert doc["ab_tests"] is None
+        assert doc["golden_run"] is None
+
+    def test_global_verdict_value_and_label(self):
+        doc = json.loads(render_json(_make_test_diff_result(), _make_test_impact_report()))
+
+        assert doc["verdict"] == "risk"
+        assert doc["verdict_label"] == "RISQUE DE RÉGRESSION"
+
+    def test_impact_items_serialized(self):
+        report = _make_test_impact_report()
+        report.items[0].affected_locations = ["src/app.py:12"]
+        report.items[0].call_chains = ["greet ← main (src/app.py:12)"]
+        report.items[0].references_truncated = True
+        report.items[0].manual_checks = ["Vérifier le greeting par défaut"]
+
+        doc = json.loads(render_json(_make_test_diff_result(), report))
+
+        item = doc["impact"]["items"][0]
+        assert item["symbol_name"] == "greet"
+        assert item["severity"] == "warning"
+        assert item["verdict"] == "risk"
+        assert item["affected_locations"] == ["src/app.py:12"]
+        assert item["call_chains"] == ["greet ← main (src/app.py:12)"]
+        assert item["references_truncated"] is True
+        assert item["manual_checks"] == ["Vérifier le greeting par défaut"]
+        # Les gros champs de contexte LLM ne sont pas sérialisés
+        assert "old_code" not in item
+        assert "caller_code" not in item
+
+    def test_coverage_crossing_serialized(self):
+        doc = json.loads(render_json(_make_test_diff_result(), _make_covered_impact_report()))
+
+        cov = doc["impact"]["coverage"]
+        assert cov["loaded"] is True
+        assert "jamais exécuté(s)" in cov["summary"]
+        assert doc["impact"]["items"][0]["executed"] is False
+
+    def test_ab_tests_serialized(self):
+        report = _make_test_impact_report()
+        report.ab_result = ABTestResult(
+            command="pytest --junitxml={junitxml}",
+            outcomes_a={"t::a": "passed", "t::b": "passed"},
+            outcomes_b={"t::a": "failed", "t::b": "passed"},
+        )
+
+        doc = json.loads(render_json(_make_test_diff_result(), report))
+
+        ab = doc["ab_tests"]
+        assert ab["proven_regressions"] == ["t::a"]
+        assert ab["counts_a"] == {"passed": 2}
+        assert ab["counts_b"] == {"failed": 1, "passed": 1}
+        assert doc["verdict"] == "regression"
+
+    def test_golden_run_serialized(self):
+        report = _make_test_impact_report()
+        report.golden_result = GoldenRunResult(
+            command="python run.py",
+            exit_code_a=0,
+            exit_code_b=1,
+            output_a="ok\n",
+            output_b="ko\n",
+        )
+
+        doc = json.loads(render_json(_make_test_diff_result(), report))
+
+        golden = doc["golden_run"]
+        assert golden["identical"] is False
+        assert golden["exit_code_a"] == 0
+        assert golden["exit_code_b"] == 1
+        assert "-ok" in golden["output_diff"] and "+ko" in golden["output_diff"]
+        # Les sorties brutes complètes ne sont pas sérialisées (le diff suffit)
+        assert "output_a" not in golden
 
 
 class TestMarkdownRenderer:

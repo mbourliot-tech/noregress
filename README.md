@@ -40,6 +40,9 @@ noregress-cli --git . v1.2 v1.3 --coverage coverage.json -o report.md
 noregress-cli --folders old/ new/ --llm
 noregress-cli --zips delivery-a.zip delivery-b.zip --format html -o report.html
 
+# Machine-readable JSON output (CI pipelines, tooling)
+noregress-cli --git . v1.2 v1.3 --format json -o report.json
+
 # Exit codes for CI: 0 = ok, 1 = --fail-on threshold reached, 2 = error
 noregress-cli --git . v1.2 v1.3 --fail-on risk
 

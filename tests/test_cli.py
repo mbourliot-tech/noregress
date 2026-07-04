@@ -113,6 +113,35 @@ class TestCli:
     def test_missing_source_exit_2(self, tmp_path):
         assert main(["--folders", str(tmp_path / "absent_a"), str(tmp_path / "absent_b")]) == 2
 
+    def test_format_json_on_stdout(self, tmp_path, capsys):
+        dir_a, dir_b = self._make_versions(
+            tmp_path,
+            "def helper(x):\n    return x * 2\n",
+            "def helper(x):\n    return x * 3\n",
+        )
+        code = main(["--folders", dir_a, dir_b, "--format", "json"])
+
+        assert code == 0
+        doc = json.loads(capsys.readouterr().out)
+        assert doc["schema_version"] == 1
+        assert doc["verdict"] in ("undetermined", "risk", "safe")
+        assert any(
+            item["symbol_name"] == "helper" for item in doc["impact"]["items"]
+        )
+
+    def test_json_format_inferred_from_extension(self, tmp_path):
+        dir_a, dir_b = self._make_versions(
+            tmp_path,
+            "def helper(x):\n    return x * 2\n",
+            "def helper(x):\n    return x * 3\n",
+        )
+        out_file = tmp_path / "rapport.json"
+        code = main(["--folders", dir_a, dir_b, "-o", str(out_file)])
+
+        assert code == 0
+        doc = json.loads(out_file.read_text(encoding="utf-8"))
+        assert doc["source_a"] == dir_a
+
 
 class TestDependencyScenario:
     """--project-dir : le diff porte sur la dépendance, les usages sur le projet."""

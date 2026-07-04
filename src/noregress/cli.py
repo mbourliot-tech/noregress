@@ -3,7 +3,7 @@
 Conçu pour la CI à chaque montée de version : comparer deux versions (refs
 Git, dossiers ou archives ZIP), croiser avec une trace de couverture, lancer
 l'analyse d'impact (statique, ou LLM avec ``--llm``) et écrire le rapport
-Markdown ou HTML. Le code de sortie permet de faire échouer le job :
+Markdown, HTML ou JSON. Le code de sortie permet de faire échouer le job :
 
 - 0 : verdict global sous le seuil ``--fail-on`` ;
 - 1 : seuil atteint (régression détectée, ou risque avec ``--fail-on risk``) ;
@@ -13,6 +13,7 @@ Exemples :
     noregress-cli --git . v1.2 v1.3 --coverage coverage.json -o rapport.md
     noregress-cli --folders ancienne/ nouvelle/ --llm --fail-on risk
     noregress-cli --zips livraison-a.zip livraison-b.zip --format html
+    noregress-cli --git . v1.2 v1.3 --format json -o rapport.json
     noregress-cli --git . v1.2 v1.3 --ab-tests "python -m pytest --junitxml={junitxml}"
 """
 
@@ -32,6 +33,7 @@ from noregress.core.coverage import CoverageTrace
 from noregress.core.impact.analyzer import ImpactAnalyzer, ImpactReport, Verdict
 from noregress.core.pipeline import compute_diff
 from noregress.export.html_renderer import render_html, render_markdown
+from noregress.export.json_renderer import render_json
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +93,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--format",
-        choices=("md", "html"),
+        choices=("md", "html", "json"),
         default=None,
         help="Format du rapport (défaut : déduit de l'extension de --output, sinon md)",
     )
@@ -318,12 +320,19 @@ def main(argv: list[str] | None = None) -> int:
         # --- Rapport ----------------------------------------------------------
         fmt = args.format
         if fmt is None:
-            fmt = "html" if args.output and args.output.lower().endswith((".html", ".htm")) else "md"
-        content = (
-            render_html(diff_result, report)
-            if fmt == "html"
-            else render_markdown(diff_result, report)
-        )
+            out_lower = (args.output or "").lower()
+            if out_lower.endswith((".html", ".htm")):
+                fmt = "html"
+            elif out_lower.endswith(".json"):
+                fmt = "json"
+            else:
+                fmt = "md"
+        if fmt == "html":
+            content = render_html(diff_result, report)
+        elif fmt == "json":
+            content = render_json(diff_result, report)
+        else:
+            content = render_markdown(diff_result, report)
 
         if args.output:
             Path(args.output).write_text(content, encoding="utf-8")
