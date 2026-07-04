@@ -23,6 +23,9 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       synthèse `ImpactReport.coverage_summary`, contexte dans le prompt LLM, action
       « Charger un rapport de couverture… » (menu Analyse), badge UI, exports HTML/MD.
       20 tests. Reste : validation de bout en bout sur une vraie trace.
+      *Généralisé au-delà de Python (2026-07-04)* : formats LCOV (C/C++, JS/TS, Rust,
+      Swift, Dart…) et Cobertura XML (Java, .NET, PHP…) en plus de coverage.py JSON,
+      détection automatique sur le contenu (`CoverageTrace.from_file`). 9 tests de plus.
 - [ ] **Plan de recette généré depuis le diff** (scénario sans tests automatiques) :
       produire une check-list de tests fonctionnels ciblée par symbole modifié à partir du
       contexte déjà présent dans le prompt LLM (ancien code, nouveau code, appelants).

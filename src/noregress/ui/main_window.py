@@ -165,8 +165,9 @@ class MainWindow(QMainWindow):
 
         self.action_load_coverage = QAction("Charger un rapport de couverture…", self)
         self.action_load_coverage.setToolTip(
-            "Rapport JSON de coverage.py (coverage json) — croise le diff avec "
-            "votre trace de tests pour repérer les symboles modifiés jamais exécutés"
+            "Rapport de couverture (coverage.py JSON, LCOV, Cobertura XML) — "
+            "croise le diff avec votre trace de tests pour repérer les "
+            "symboles modifiés jamais exécutés"
         )
         self.action_load_coverage.triggered.connect(self._on_load_coverage)
         analyze_menu.addAction(self.action_load_coverage)
@@ -866,7 +867,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def _on_load_coverage(self) -> None:
-        """Load a coverage.py JSON report to cross with the diff.
+        """Load a coverage report (coverage.py, LCOV, Cobertura) to cross with the diff.
 
         The trace is passed to the next impact analysis: modified symbols
         never executed during the user's tests are flagged and promoted.
@@ -875,15 +876,15 @@ class MainWindow(QMainWindow):
 
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Charger un rapport de couverture (coverage json)",
+            "Charger un rapport de couverture (coverage.py, LCOV, Cobertura)",
             "",
-            "Rapport JSON (*.json);;Tous les fichiers (*)",
+            "Rapport de couverture (*.json *.info *.xml);;Tous les fichiers (*)",
         )
         if not file_path:
             return
 
         try:
-            self._coverage_trace = CoverageTrace.from_json_file(file_path)
+            self._coverage_trace = CoverageTrace.from_file(file_path)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(
                 self,

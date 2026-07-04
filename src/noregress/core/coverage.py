@@ -2,10 +2,18 @@
 
 Le but de l'outil est de trouver les régressions qui survivent aux tests :
 elles se cachent par définition dans du code modifié **non exercé**. Ce module
-charge un rapport JSON de coverage.py (produit par ``coverage json``, que la
-trace vienne d'une suite pytest ou d'une session de recette manuelle avec
-``coverage run monapp.py``) et permet de demander, pour un symbole modifié de
-la version B, s'il a été exécuté pendant la trace.
+charge un rapport de couverture — que la trace vienne d'une suite de tests ou
+d'une session de recette manuelle — et permet de demander, pour un symbole
+modifié de la version B, s'il a été exécuté pendant la trace.
+
+Formats acceptés (détectés automatiquement au chargement) :
+- **coverage.py JSON** (``coverage json``) — Python ;
+- **LCOV** (``lcov.info``) — C/C++ (gcov, llvm-cov), JS/TS (jest, nyc),
+  Rust (cargo llvm-cov), Swift, Dart/Flutter ;
+- **Cobertura XML** — Java (JaCoCo export, plugins Maven/Gradle),
+  .NET (coverlet), PHP, Python.
+
+Tous se réduisent à la même structure : ``{fichier → lignes exécutées}``.
 
 Sémantique des réponses :
 - ``True``  : au moins une ligne du corps du symbole a été exécutée.
@@ -18,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -34,6 +43,99 @@ def _normalize(path: str) -> str:
     return path.replace("\\", "/").strip("/").casefold()
 
 
+def _parse_coverage_py_json(raw: str) -> dict[str, set[int]]:
+    """Parse la sortie de ``coverage json`` (coverage.py, Python)."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"JSON invalide : {exc}") from exc
+
+    files = data.get("files")
+    if not isinstance(files, dict):
+        raise ValueError(
+            "Rapport de couverture non reconnu : clé 'files' absente "
+            "(attendu : sortie de 'coverage json')."
+        )
+
+    executed: dict[str, set[int]] = {}
+    for file_path, info in files.items():
+        lines = info.get("executed_lines", []) if isinstance(info, dict) else []
+        executed[_normalize(file_path)] = set(lines)
+    return executed
+
+
+def _looks_like_lcov(raw: str) -> bool:
+    """Un fichier LCOV est fait de blocs ``SF:<fichier>`` … ``end_of_record``."""
+    return any(
+        line.startswith(("SF:", "TN:")) for line in raw.splitlines()[:10]
+    )
+
+
+def _parse_lcov(raw: str) -> dict[str, set[int]]:
+    """Parse un rapport LCOV (gcov/llvm-cov, jest/nyc, cargo llvm-cov, …).
+
+    Format : blocs ``SF:<fichier>`` suivis de lignes ``DA:<ligne>,<hits>``
+    jusqu'à ``end_of_record``. Une ligne est exécutée si hits > 0. Les blocs
+    répétés pour un même fichier (un par test) sont fusionnés par union.
+    """
+    executed: dict[str, set[int]] = {}
+    current: set[int] | None = None
+
+    for line in raw.splitlines():
+        line = line.strip()
+        if line.startswith("SF:"):
+            current = executed.setdefault(_normalize(line[3:]), set())
+        elif line.startswith("DA:") and current is not None:
+            fields = line[3:].split(",")
+            try:
+                line_num, hits = int(fields[0]), int(fields[1])
+            except (IndexError, ValueError):
+                continue  # Ligne DA malformée — ignorée
+            if hits > 0:
+                current.add(line_num)
+        elif line == "end_of_record":
+            current = None
+
+    if not executed:
+        raise ValueError("Rapport LCOV vide ou sans bloc 'SF:'.")
+    return executed
+
+
+def _parse_cobertura(raw: str) -> dict[str, set[int]]:
+    """Parse un rapport Cobertura XML (JaCoCo export, coverlet, phpunit, …).
+
+    Structure : ``<coverage>…<class filename="…"><lines><line number="…"
+    hits="…"/>``. Les entrées ``<class>`` répétées pour un même fichier
+    sont fusionnées par union.
+    """
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise ValueError(f"XML invalide : {exc}") from exc
+
+    if root.tag != "coverage":
+        raise ValueError(
+            f"XML non reconnu : racine '<{root.tag}>' (attendu : "
+            "'<coverage>' au format Cobertura)."
+        )
+
+    executed: dict[str, set[int]] = {}
+    for cls_node in root.iter("class"):
+        filename = cls_node.get("filename")
+        if not filename:
+            continue
+        lines = executed.setdefault(_normalize(filename), set())
+        for line_node in cls_node.iter("line"):
+            try:
+                line_num = int(line_node.get("number", ""))
+                hits = int(float(line_node.get("hits", "0")))
+            except ValueError:
+                continue  # Attributs malformés — ignorés
+            if hits > 0:
+                lines.add(line_num)
+    return executed
+
+
 @dataclass
 class CoverageTrace:
     """Rapport de couverture chargé, interrogeable par fichier et plage de lignes."""
@@ -44,29 +146,27 @@ class CoverageTrace:
     source_label: str = ""
 
     @classmethod
-    def from_json_file(cls, path: str | Path) -> CoverageTrace:
-        """Charge un rapport JSON produit par ``coverage json``.
+    def from_file(cls, path: str | Path) -> CoverageTrace:
+        """Charge un rapport de couverture en détectant son format.
 
-        Lève ``ValueError`` si le fichier n'a pas la structure attendue
-        (clé ``files`` avec ``executed_lines`` par fichier).
+        Détection sur le contenu (pas l'extension) : JSON → coverage.py,
+        XML → Cobertura, lignes ``SF:``/``TN:`` → LCOV. Lève ``ValueError``
+        si le format n'est reconnu par aucun parseur.
         """
         raw = Path(path).read_text(encoding="utf-8")
-        try:
-            data = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"JSON invalide : {exc}") from exc
+        stripped = raw.lstrip()
 
-        files = data.get("files")
-        if not isinstance(files, dict):
+        if stripped.startswith("{"):
+            executed = _parse_coverage_py_json(stripped)
+        elif stripped.startswith("<"):
+            executed = _parse_cobertura(stripped)
+        elif _looks_like_lcov(stripped):
+            executed = _parse_lcov(stripped)
+        else:
             raise ValueError(
-                "Rapport de couverture non reconnu : clé 'files' absente "
-                "(attendu : sortie de 'coverage json')."
+                "Format de rapport non reconnu (attendu : coverage.py JSON, "
+                "LCOV ou Cobertura XML)."
             )
-
-        executed: dict[str, set[int]] = {}
-        for file_path, info in files.items():
-            lines = info.get("executed_lines", []) if isinstance(info, dict) else []
-            executed[_normalize(file_path)] = set(lines)
 
         logger.info("Trace de couverture chargée : %d fichier(s) depuis %s", len(executed), path)
         return cls(executed=executed, source_label=str(path))
