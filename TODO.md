@@ -125,8 +125,11 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
 ## 4. Export / rapports
 
-- [ ] **Double-échappement** des labels de source (`html_renderer.py` : `html.escape` + autoescape Jinja).
-- [ ] **Pipes `|` non échappés** dans les cellules des tables Markdown (signatures).
+- [x] **Double-échappement** des labels de source (`html_renderer.py` : `html.escape` + autoescape Jinja).
+      *Fait (2026-07-05)* : `html.escape` retiré, l'autoescape Jinja suffit.
+- [x] **Pipes `|` non échappés** dans les cellules des tables Markdown (signatures).
+      *Fait (2026-07-05)* : filtre `md_cell` (`|` → `\|`, retour à la ligne → espace) sur les
+      cellules de « Symbol Changes Detail ».
 - [ ] Tests négatifs d'injection (`<script>`, `&`, `|`) sur summary/reasoning/noms de symboles.
 - [ ] Sécuriser durablement le `|safe` des panneaux de diff (construire des `Markup` explicites).
 

@@ -193,6 +193,38 @@ class TestHTMLRenderer:
         assert "Generated:" in html
 
 
+class TestEscaping:
+    """Les valeurs utilisateur ne doivent ni casser ni être doublement échappées."""
+
+    def test_html_source_labels_not_double_escaped(self):
+        result = DiffResult(source_a="v1 & v2", source_b="a <b>", file_diffs=[])
+
+        html = render_html(result)
+
+        assert "v1 &amp; v2" in html
+        assert "&amp;amp;" not in html
+        assert "a &lt;b&gt;" in html
+
+    def test_md_pipes_escaped_in_symbol_table(self):
+        fd = FileDiff(path="src/main.py", status=FileStatus.MODIFIED)
+        fd.symbol_changes.append(SymbolChange(
+            symbol_name="find",
+            symbol_kind="function",
+            change_type="signature_changed",
+            old_signature="def find(x: int | None):",
+            new_signature="def find(x: int | str,\n         y=0):",
+        ))
+        result = DiffResult(source_a="a", source_b="b", file_diffs=[fd])
+
+        md = render_markdown(result)
+
+        # Le pipe est échappé pour ne pas casser la table…
+        assert "int \\| None" in md
+        # …et un retour à la ligne dans une signature ne coupe pas la ligne de table
+        row = next(line for line in md.splitlines() if "int \\| str" in line)
+        assert row.endswith("|") and "y=0" in row
+
+
 class TestJsonRenderer:
     """Tests for the machine-readable JSON report renderer."""
 

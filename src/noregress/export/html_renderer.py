@@ -428,7 +428,7 @@ en tête : c'est là que les régressions passent inaperçues.
 
 | Symbol | Kind | Change | Old | New |
 |--------|------|--------|-----|-----|
-{% for sc in fd.symbol_changes %}| {{ sc.symbol_name }} | {{ sc.symbol_kind }} | {{ sc.change_type }} | {{ sc.old_signature or '' }} | {{ sc.new_signature or '' }} |
+{% for sc in fd.symbol_changes %}| {{ sc.symbol_name|md_cell }} | {{ sc.symbol_kind }} | {{ sc.change_type }} | {{ (sc.old_signature or '')|md_cell }} | {{ (sc.new_signature or '')|md_cell }} |
 {% endfor %}
 {% endif %}
 {% endfor %}
@@ -455,9 +455,11 @@ def render_html(
         fd._new_diff_html = _render_diff_pane(fd, "new")
 
     template = env.from_string(_HTML_TEMPLATE)
+    # Pas de html.escape ici : l'autoescape Jinja s'en charge (sinon les
+    # labels sortent doublement échappés — « &amp;amp; »)
     return template.render(
-        source_a=html.escape(diff_result.source_a),
-        source_b=html.escape(diff_result.source_b),
+        source_a=diff_result.source_a,
+        source_b=diff_result.source_b,
         summary=diff_result.summary,
         file_diffs=diff_result.file_diffs,
         impact_report=impact_report,
@@ -474,6 +476,7 @@ def render_markdown(
     Returns the Markdown as a string.
     """
     env = Environment(autoescape=False, enable_async=False)
+    env.filters["md_cell"] = _md_cell
     template = env.from_string(_MD_TEMPLATE)
 
     return template.render(
@@ -484,6 +487,15 @@ def render_markdown(
         impact_report=impact_report,
         timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     )
+
+
+def _md_cell(value: str) -> str:
+    """Échappe une valeur pour une cellule de table Markdown.
+
+    Un ``|`` non échappé coupe la cellule (fréquent dans les signatures :
+    ``int | None``), un retour à la ligne coupe la ligne de table.
+    """
+    return str(value).replace("|", "\\|").replace("\n", " ")
 
 
 # --- Diff pane renderer ------------------------------------------------------
