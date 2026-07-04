@@ -226,6 +226,18 @@ class TestAnalyzeWithLLM:
         assert len(item.manual_checks) == 2
         assert "Supprimer un élément" in item.manual_checks[0]
 
+    def test_suggested_tests_are_merged(self):
+        """The LLM's suggested automated tests should land on the item."""
+        provider = _FakeProvider(LLMResponse(
+            verdict=Verdict.RISK,
+            suggested_tests=["test_cas_limite\ndef test_cas_limite(): ..."],
+        ))
+        report = ImpactAnalyzer(self._make_diff()).analyze_with_llm(provider)
+
+        assert report.items[0].suggested_tests == [
+            "test_cas_limite\ndef test_cas_limite(): ..."
+        ]
+
     def test_unparseable_response_keeps_static_verdict(self):
         """A non-JSON LLM response must not silently blank the item."""
         provider = _FakeProvider(LLMResponse(raw="désolé, je ne peux pas", parsed_ok=False))

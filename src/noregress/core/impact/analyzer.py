@@ -97,6 +97,8 @@ class ImpactItem:
     recommendations: list[str] = field(default_factory=list)
     # Plan de recette : tests fonctionnels manuels ciblés (proposés par le LLM)
     manual_checks: list[str] = field(default_factory=list)
+    # Cas de test automatisés suggérés par le LLM (symbole jamais exécuté)
+    suggested_tests: list[str] = field(default_factory=list)
     llm_reasoning: str = ""
     # Verdict de régression (donné par le LLM ou déduit statiquement)
     verdict: Verdict = Verdict.UNDETERMINED
@@ -424,6 +426,8 @@ class ImpactAnalyzer:
                     item.recommendations = response.recommendations
                 if response.manual_checks:
                     item.manual_checks = response.manual_checks
+                if response.suggested_tests:
+                    item.suggested_tests = response.suggested_tests
                 if response.summary:
                     item.summary = response.summary
             except Exception as exc:

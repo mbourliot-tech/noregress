@@ -140,6 +140,23 @@ class ImpactItemWidget(QFrame):
                 check_label.setStyleSheet("color: #ddd; font-size: 11px; padding-left: 12px;")
                 layout.addWidget(check_label)
 
+        # --- Suggested automated tests (never-executed symbols) ---
+        if item.suggested_tests:
+            sugg_title = QLabel("🧷 Tests suggérés (symbole jamais exécuté — trou de couverture):")
+            sugg_title.setStyleSheet("color: #e44444; font-size: 11px; font-weight: bold;")
+            layout.addWidget(sugg_title)
+            for snippet in item.suggested_tests:
+                snippet_label = QLabel(snippet)
+                snippet_label.setWordWrap(True)
+                snippet_label.setTextInteractionFlags(
+                    Qt.TextInteractionFlag.TextSelectableByMouse
+                )
+                snippet_label.setStyleSheet(
+                    "color: #ddd; font-size: 11px; font-family: monospace; "
+                    "background-color: rgba(0,0,0,0.3); border-radius: 3px; padding: 6px;"
+                )
+                layout.addWidget(snippet_label)
+
         # --- Navigate button ---
         btn = QPushButton(f"→ Voir {item.file_path}")
         btn.setFixedHeight(24)

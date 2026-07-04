@@ -59,6 +59,29 @@ class TestPromptBuilder:
         assert "severity" in prompt
         assert "recommendations" in prompt
 
+    def _body_changed_item(self, executed: bool | None) -> ImpactItem:
+        return ImpactItem(
+            severity=Severity.INFO,
+            file_path="util.py",
+            symbol_name="helper",
+            symbol_kind="function",
+            change_type="body_changed",
+            summary="Body changed",
+            executed=executed,
+        )
+
+    def test_suggested_tests_requested_only_when_never_executed(self):
+        """The suggested-tests section targets uncovered symbols only."""
+        prompt_uncovered = build_impact_prompt(self._body_changed_item(False), "a", "b")
+        assert "TESTS SUGGÉRÉS" in prompt_uncovered
+        assert "suggested_tests" in prompt_uncovered
+
+    def test_no_suggested_tests_when_executed_or_unknown(self):
+        for executed in (True, None):
+            prompt = build_impact_prompt(self._body_changed_item(executed), "a", "b")
+            assert "TESTS SUGGÉRÉS" not in prompt
+            assert "suggested_tests" not in prompt
+
     def test_prompt_contains_old_and_new_signatures(self):
         """The prompt should include the old and new signatures when available."""
         item = ImpactItem(

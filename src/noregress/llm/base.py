@@ -23,6 +23,8 @@ class LLMResponse:
     recommendations: list[str] = field(default_factory=list)
     # Plan de recette : tests fonctionnels manuels ciblés sur le changement
     manual_checks: list[str] = field(default_factory=list)
+    # Cas de test automatisés suggérés (symboles modifiés jamais exécutés)
+    suggested_tests: list[str] = field(default_factory=list)
     affected_locations: list[str] = field(default_factory=list)
     raw: str = ""  # Raw model output for debugging
     parsed_ok: bool = True  # False when the model's output was not valid JSON

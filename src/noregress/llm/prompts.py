@@ -140,21 +140,40 @@ Analyse le changement de code ci-dessus pour détecter les effets de bord potent
    vérifier que le plafond de 50 % s'applique". 2 à 5 entrées, les plus
    discriminantes d'abord. Si le changement est purement cosmétique (verdict
    "safe" sans comportement observable modifié), liste vide.
-
-## Format de sortie
-Réponds avec UNIQUEMENT un objet JSON (pas de markdown, pas de texte avant/après) :
-{
-  "verdict": "regression" | "risk" | "safe",
-  "severity": "info" | "warning" | "critical",
-  "summary": "Une phrase de synthèse du risque en français",
-  "reasoning": "Explication détaillée du risque en français, en référençant le code modifié et les appelants",
-  "recommendations": ["Action concrète 1", "Action concrète 2"],
-  "manual_checks": ["Action de test manuel — résultat attendu", ...],
-  "affected_locations": ["fichier:ligne", ...]
-}
 """
 
-    return f"{context}\n\n{instructions}"
+    # --- Suggestions de tests : uniquement pour les symboles modifiés
+    # jamais exécutés pendant la trace — c'est là qu'est le trou de couverture.
+    suggested_tests_field = ""
+    if item.executed is False:
+        instructions += """
+6. **TESTS SUGGÉRÉS** : ce symbole modifié n'a JAMAIS été exécuté pendant les
+   tests de l'utilisateur — le trou de couverture est exactement ici. Propose
+   1 à 3 cas de test AUTOMATISÉS prêts à adapter, dans le framework standard
+   du langage du fichier (pytest pour Python, JUnit pour Java, jest pour
+   JS/TS…), ciblés sur le comportement que le changement introduit ou modifie.
+   Chaque entrée : une première ligne de titre, puis le code du test.
+"""
+        suggested_tests_field = (
+            '\n  "suggested_tests": ["Titre du test\\ncode du test", ...],'
+        )
+
+    output_format = (
+        "## Format de sortie\n"
+        "Réponds avec UNIQUEMENT un objet JSON (pas de markdown, pas de texte avant/après) :\n"
+        "{\n"
+        '  "verdict": "regression" | "risk" | "safe",\n'
+        '  "severity": "info" | "warning" | "critical",\n'
+        '  "summary": "Une phrase de synthèse du risque en français",\n'
+        '  "reasoning": "Explication détaillée du risque en français, en référençant le code modifié et les appelants",\n'
+        '  "recommendations": ["Action concrète 1", "Action concrète 2"],\n'
+        '  "manual_checks": ["Action de test manuel — résultat attendu", ...],'
+        f"{suggested_tests_field}\n"
+        '  "affected_locations": ["fichier:ligne", ...]\n'
+        "}\n"
+    )
+
+    return f"{context}\n\n{instructions}\n{output_format}"
 
 
 def parse_llm_response(raw: str) -> dict:

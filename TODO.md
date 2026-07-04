@@ -50,8 +50,13 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       les exécuter sur B ; toute différence = changement de comportement à examiner. Fragile
       (dépendances, effets de bord) mais seule voie vers une régression prouvée sans suite
       de tests existante.
-- [ ] **Suggestions de tests ciblées** : pour les symboles modifiés non exercés, faire proposer
+- [x] **Suggestions de tests ciblées** : pour les symboles modifiés non exercés, faire proposer
       au LLM des cas de test à partir du diff.
+      *Fait (2026-07-04)* : consigne n° 6 + champ `suggested_tests` ajoutés au prompt
+      **uniquement quand `item.executed is False`** (le trou de couverture est là, pas
+      de bruit ailleurs) ; 1-3 cas de test automatisés (titre + code, framework standard
+      du langage), propagés jusqu'à l'UI (snippets sélectionnables) et aux exports
+      (fences de code). 5 tests.
 - [ ] **Scénario mise à jour de dépendance** : comparer les deux versions de la dépendance mais
       chercher les usages de l'API modifiée dans le projet *utilisateur* (le content provider doit
       pouvoir pointer vers un 3e arbre : le code appelant).

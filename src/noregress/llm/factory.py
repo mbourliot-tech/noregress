@@ -279,6 +279,7 @@ class LiteLLMProvider(LLMProvider):
             summary=parsed.get("summary", ""),
             recommendations=parsed.get("recommendations", []),
             manual_checks=parsed.get("manual_checks", []),
+            suggested_tests=parsed.get("suggested_tests", []),
             affected_locations=parsed.get("affected_locations", []),
             raw=raw_text,
             parsed_ok=parsed_ok,

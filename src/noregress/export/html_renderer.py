@@ -179,6 +179,14 @@ _HTML_TEMPLATE = """\
             {% endfor %}
         </ul>
         {% endif %}
+        {% if item.suggested_tests %}
+        <div style="color: var(--red); font-weight: bold;">🧷 Tests suggérés (symbole jamais exécuté — trou de couverture):</div>
+        {% for snippet in item.suggested_tests %}
+        <div class="diff-block" style="margin: 8px 0;">
+            <div class="diff-content"><div class="diff-pane"><pre>{{ snippet }}</pre></div></div>
+        </div>
+        {% endfor %}
+        {% endif %}
     </div>
     {% endfor %}
 
@@ -324,6 +332,14 @@ Generated: {{ timestamp }}
 {% if item.manual_checks %}
 - **Plan de recette (tests manuels):**
 {% for check in item.manual_checks %}  - [ ] {{ check }}
+{% endfor %}
+{% endif %}
+{% if item.suggested_tests %}
+- **Tests suggérés (symbole jamais exécuté — trou de couverture):**
+{% for snippet in item.suggested_tests %}
+```
+{{ snippet }}
+```
 {% endfor %}
 {% endif %}
 {% endfor %}

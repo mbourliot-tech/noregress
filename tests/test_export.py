@@ -84,6 +84,30 @@ class TestManualChecksInReports:
         assert "Plan de recette" not in md
 
 
+class TestSuggestedTestsInReports:
+    """Suggested automated tests must render as code in both formats."""
+
+    def _report(self) -> ImpactReport:
+        report = _make_test_impact_report()
+        report.items[0].executed = False
+        report.items[0].suggested_tests = [
+            "test_greeting_par_defaut\ndef test_greeting_par_defaut():\n    assert greet('X') == 'Hello X'",
+        ]
+        return report
+
+    def test_markdown_renders_code_fence(self):
+        md = render_markdown(_make_test_diff_result(), self._report())
+
+        assert "Tests suggérés" in md
+        assert "def test_greeting_par_defaut():" in md
+
+    def test_html_renders_snippet(self):
+        html = render_html(_make_test_diff_result(), self._report())
+
+        assert "Tests suggérés" in html
+        assert "test_greeting_par_defaut" in html
+
+
 class TestCoverageInReports:
     """The execution-trace crossing must surface in both report formats."""
 
