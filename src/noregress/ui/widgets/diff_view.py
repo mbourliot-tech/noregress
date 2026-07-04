@@ -24,18 +24,15 @@ from PySide6.QtWidgets import (
 )
 
 from noregress.core.diff.models import FileDiff, FileStatus, LineType
+from noregress.ui import theme
 
 logger = logging.getLogger(__name__)
 
-# --- Colors ------------------------------------------------------------------
 
-_COLOR_ADDED = QColor("#2d4a2d")       # Dark green background
-_COLOR_ADDED_MARKER = QColor("#4a9")    # Green marker
-_COLOR_REMOVED = QColor("#4a2d2d")      # Dark red background
-_COLOR_REMOVED_MARKER = QColor("#e44")  # Red marker
-_COLOR_CONTEXT = QColor("#1e1e1e")      # Normal background
-_COLOR_GUTTER = QColor("#2d2d30")       # Gutter background
-_COLOR_LINE_NUM = QColor("#858585")     # Line number text
+def _qcolor(key: str) -> QColor:
+    """Couleur de la palette du thème actif (lue au repaint : un simple
+    update() suffit après un changement de thème)."""
+    return QColor(theme.color(key))
 
 # Fixed gutter width in pixels (enough for 5-digit line numbers + padding)
 _GUTTER_WIDTH = 56
@@ -71,7 +68,7 @@ class GutterWidget(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         """Paint the gutter background and line numbers."""
         painter = QPainter(self)
-        painter.fillRect(self.rect(), _COLOR_GUTTER)
+        painter.fillRect(self.rect(), _qcolor("diff.gutter_bg"))
 
         painter.setFont(self._pane.font())
         block: QTextBlock = self._pane.firstVisibleBlock()
@@ -94,7 +91,7 @@ class GutterWidget(QWidget):
             # Draw line number (right-aligned in the gutter, with padding)
             num_text = self._line_numbers.get(block_num, "")
             if num_text:
-                painter.setPen(_COLOR_LINE_NUM)
+                painter.setPen(_qcolor("diff.line_num"))
                 text_rect = QRect(4, y, _GUTTER_WIDTH - 10, height)
                 painter.drawText(
                     text_rect,
@@ -107,12 +104,12 @@ class GutterWidget(QWidget):
             if line_type == LineType.ADDED:
                 painter.fillRect(
                     QRect(_GUTTER_WIDTH - 3, y, 3, height),
-                    _COLOR_ADDED_MARKER,
+                    _qcolor("diff.added_marker"),
                 )
             elif line_type == LineType.REMOVED:
                 painter.fillRect(
                     QRect(_GUTTER_WIDTH - 3, y, 3, height),
-                    _COLOR_REMOVED_MARKER,
+                    _qcolor("diff.removed_marker"),
                 )
 
             block = block.next()
@@ -201,9 +198,9 @@ class DiffPane(QPlainTextEdit):
 
             line_type = self._line_types.get(block_num)
             if line_type == LineType.ADDED:
-                painter.fillRect(rect, _COLOR_ADDED)
+                painter.fillRect(rect, _qcolor("diff.added_bg"))
             elif line_type == LineType.REMOVED:
-                painter.fillRect(rect, _COLOR_REMOVED)
+                painter.fillRect(rect, _qcolor("diff.removed_bg"))
             # Context lines use the default QPlainTextEdit background — skip
 
             block = block.next()
@@ -281,13 +278,18 @@ class DiffView(QWidget):
 
         layout.addWidget(splitter)
 
-    def display(self, file_diff: FileDiff, old_content: str, new_content: str) -> None:
+    def refresh_theme(self) -> None:
+        """Repaint both panes after a theme change (colors are read at paint)."""
+        for pane in (self.pane_old, self.pane_new):
+            pane.viewport().update()
+            pane._gutter.update()
+
+    def display(self, file_diff: FileDiff) -> None:
         """Populate both panes with the diff data.
 
-        Args:
-            file_diff: The FileDiff containing hunks to display.
-            old_content: Full text of the old version of the file.
-            new_content: Full text of the new version of the file.
+        The panes are built from the diff hunks only — the full file
+        contents are never needed (fetching them froze the UI on large
+        files, for data that was ultimately ignored).
         """
         old_lines, old_types, old_nums = self._build_pane_data(file_diff, "old")
         new_lines, new_types, new_nums = self._build_pane_data(file_diff, "new")

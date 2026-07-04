@@ -20,14 +20,18 @@ from PySide6.QtWidgets import (
 )
 
 from noregress.core.impact.analyzer import ImpactItem, ImpactReport, Verdict
+from noregress.ui import theme
 
-# Verdict display config: (background, border)
-_VERDICT_BG: dict[Verdict, str] = {
-    Verdict.REGRESSION: "#4a2d2d",
-    Verdict.RISK: "#4a3a1a",
-    Verdict.SAFE: "#2d4a2d",
-    Verdict.UNDETERMINED: "#1a3a5a",
-}
+
+def _verdict_bg(v: Verdict) -> str:
+    """Fond du cadre d'un item selon son verdict, dans le thème actif."""
+    keys = {
+        Verdict.REGRESSION: "impact.verdict_regression_bg",
+        Verdict.RISK: "impact.verdict_risk_bg",
+        Verdict.SAFE: "impact.verdict_safe_bg",
+        Verdict.UNDETERMINED: "impact.verdict_undetermined_bg",
+    }
+    return theme.color(keys.get(v, "impact.verdict_undetermined_bg"))
 
 
 class ImpactItemWidget(QFrame):
@@ -50,16 +54,17 @@ class ImpactItemWidget(QFrame):
 
         # Colors based on verdict
         v = item.verdict
-        bg = _VERDICT_BG.get(v, "#1a3a5a")
+        bg = _verdict_bg(v)
         border_color = v.color
+        frame_border = theme.color("impact.border")
 
         self.setStyleSheet(f"""
             ImpactItemWidget {{
                 background-color: {bg};
                 border-left: 4px solid {border_color};
-                border-top: 1px solid #3c3c3c;
-                border-right: 1px solid #3c3c3c;
-                border-bottom: 1px solid #3c3c3c;
+                border-top: 1px solid {frame_border};
+                border-right: 1px solid {frame_border};
+                border-bottom: 1px solid {frame_border};
                 border-radius: 3px;
             }}
         """)
@@ -75,7 +80,9 @@ class ImpactItemWidget(QFrame):
 
         # --- File path ---
         file_label = QLabel(f"📁 {item.file_path}")
-        file_label.setStyleSheet("color: #888; font-size: 11px; font-family: monospace;")
+        file_label.setStyleSheet(
+            f"color: {theme.color('impact.muted')}; font-size: 11px; font-family: monospace;"
+        )
         layout.addWidget(file_label)
 
         # --- Execution trace warning ---
@@ -95,7 +102,7 @@ class ImpactItemWidget(QFrame):
         # --- Summary ---
         summary = QLabel(item.summary)
         summary.setWordWrap(True)
-        summary.setStyleSheet("color: #ccc; font-size: 12px;")
+        summary.setStyleSheet(f"color: {theme.color('impact.text')}; font-size: 12px;")
         layout.addWidget(summary)
 
         # --- Affected locations ---
@@ -107,7 +114,9 @@ class ImpactItemWidget(QFrame):
                 loc_text += " — liste tronquée, d'autres références existent"
             loc_label = QLabel(loc_text)
             loc_label.setWordWrap(True)
-            loc_label.setStyleSheet("color: #88aacc; font-size: 11px; font-family: monospace;")
+            loc_label.setStyleSheet(
+                f"color: {theme.color('impact.refs')}; font-size: 11px; font-family: monospace;"
+            )
             layout.addWidget(loc_label)
 
         # --- Transitive call chains ---
@@ -118,7 +127,9 @@ class ImpactItemWidget(QFrame):
             chain_label = QLabel(chain_text)
             chain_label.setWordWrap(True)
             chain_label.setTextFormat(Qt.TextFormat.PlainText)
-            chain_label.setStyleSheet("color: #aa99cc; font-size: 11px; font-family: monospace;")
+            chain_label.setStyleSheet(
+                f"color: {theme.color('impact.chains')}; font-size: 11px; font-family: monospace;"
+            )
             layout.addWidget(chain_label)
 
         # --- LLM reasoning ---
@@ -126,8 +137,9 @@ class ImpactItemWidget(QFrame):
             reasoning = QLabel(item.llm_reasoning)
             reasoning.setWordWrap(True)
             reasoning.setStyleSheet(
-                "color: #aaa; font-size: 11px; font-style: italic; "
-                "background-color: rgba(0,0,0,0.2); border-radius: 3px; padding: 6px;"
+                f"color: {theme.color('impact.reasoning')}; font-size: 11px; "
+                "font-style: italic; background-color: rgba(0,0,0,0.1); "
+                "border-radius: 3px; padding: 6px;"
             )
             layout.addWidget(reasoning)
 
@@ -139,20 +151,26 @@ class ImpactItemWidget(QFrame):
             for rec in item.recommendations:
                 rec_label = QLabel(f"• {rec}")
                 rec_label.setWordWrap(True)
-                rec_label.setStyleSheet("color: #ddd; font-size: 11px; padding-left: 12px;")
+                rec_label.setStyleSheet(
+                    f"color: {theme.color('impact.text_strong')}; font-size: 11px; padding-left: 12px;"
+                )
                 layout.addWidget(rec_label)
 
         # --- Manual test checklist (plan de recette) ---
         if item.manual_checks:
             checks_title = QLabel("🧪 Plan de recette (tests manuels):")
-            checks_title.setStyleSheet("color: #6bb6ff; font-size: 11px; font-weight: bold;")
+            checks_title.setStyleSheet(
+                f"color: {theme.color('impact.info')}; font-size: 11px; font-weight: bold;"
+            )
             layout.addWidget(checks_title)
             for check in item.manual_checks:
                 check_label = QLabel(f"☐ {check}")
                 # Texte LLM affiché tel quel — jamais interprété comme du HTML
                 check_label.setTextFormat(Qt.TextFormat.PlainText)
                 check_label.setWordWrap(True)
-                check_label.setStyleSheet("color: #ddd; font-size: 11px; padding-left: 12px;")
+                check_label.setStyleSheet(
+                    f"color: {theme.color('impact.text_strong')}; font-size: 11px; padding-left: 12px;"
+                )
                 layout.addWidget(check_label)
 
         # --- Suggested automated tests (never-executed symbols) ---
@@ -170,8 +188,9 @@ class ImpactItemWidget(QFrame):
                     Qt.TextInteractionFlag.TextSelectableByMouse
                 )
                 snippet_label.setStyleSheet(
-                    "color: #ddd; font-size: 11px; font-family: monospace; "
-                    "background-color: rgba(0,0,0,0.3); border-radius: 3px; padding: 6px;"
+                    f"color: {theme.color('impact.text_strong')}; font-size: 11px; "
+                    "font-family: monospace; background-color: rgba(0,0,0,0.15); "
+                    "border-radius: 3px; padding: 6px;"
                 )
                 layout.addWidget(snippet_label)
 
@@ -179,9 +198,9 @@ class ImpactItemWidget(QFrame):
         btn = QPushButton(f"→ Voir {item.file_path}")
         btn.setFixedHeight(24)
         btn.setStyleSheet(
-            "QPushButton { font-size: 11px; background-color: #2d2d30; "
-            "border: 1px solid #3c3c3c; border-radius: 3px; padding: 2px 8px; }"
-            "QPushButton:hover { border-color: #007acc; }"
+            f"QPushButton {{ font-size: 11px; background-color: {theme.color('impact.badge_bg')}; "
+            f"border: 1px solid {theme.color('impact.border')}; border-radius: 3px; padding: 2px 8px; }}"
+            f"QPushButton:hover {{ border-color: {theme.color('impact.accent')}; }}"
         )
         btn.clicked.connect(lambda: self.parent_panel_navigate())
         layout.addWidget(btn)
@@ -230,8 +249,9 @@ class ImpactPanel(QWidget):
         self.verdict_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.verdict_label.setFixedHeight(44)
         self.verdict_label.setStyleSheet(
-            "font-size: 16px; font-weight: bold; border-radius: 6px; "
-            "background-color: #2d2d30; color: #888; padding: 8px;"
+            f"font-size: 16px; font-weight: bold; border-radius: 6px; "
+            f"background-color: {theme.color('impact.badge_bg')}; "
+            f"color: {theme.color('impact.muted')}; padding: 8px;"
         )
         header_layout.addWidget(self.verdict_label)
 
@@ -242,7 +262,9 @@ class ImpactPanel(QWidget):
 
         # Summary
         self.summary_label = QLabel("Aucune analyse lancée.")
-        self.summary_label.setStyleSheet("color: #888; font-size: 11px; padding: 2px;")
+        self.summary_label.setStyleSheet(
+            f"color: {theme.color('impact.muted')}; font-size: 11px; padding: 2px;"
+        )
         self.summary_label.setWordWrap(True)
         header_layout.addWidget(self.summary_label)
 
@@ -287,9 +309,10 @@ class ImpactPanel(QWidget):
             self.verdict_label.setText("Analyse en cours…")
 
         self.verdict_label.setStyleSheet(
-            "font-size: 16px; font-weight: bold; border-radius: 6px; "
-            "background-color: #1a3a5a; color: #6bb6ff; "
-            "border: 2px solid #6bb6ff; padding: 8px;"
+            f"font-size: 16px; font-weight: bold; border-radius: 6px; "
+            f"background-color: {theme.color('impact.info_bg')}; "
+            f"color: {theme.color('impact.info')}; "
+            f"border: 2px solid {theme.color('impact.info')}; padding: 8px;"
         )
         self.header_label.setText(message)
         self.summary_label.setText("")
@@ -302,8 +325,9 @@ class ImpactPanel(QWidget):
         self.header_label.setText("Analyse d'impact")
         self.verdict_label.setText("")
         self.verdict_label.setStyleSheet(
-            "font-size: 16px; font-weight: bold; border-radius: 6px; "
-            "background-color: #2d2d30; color: #888; padding: 8px;"
+            f"font-size: 16px; font-weight: bold; border-radius: 6px; "
+            f"background-color: {theme.color('impact.badge_bg')}; "
+            f"color: {theme.color('impact.muted')}; padding: 8px;"
         )
 
     def is_empty(self) -> bool:

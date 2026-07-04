@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from noregress.core.git import GitAdapter
+from noregress.ui import theme
 
 
 class RefSelectorDialog(QDialog):
@@ -79,10 +80,12 @@ class RefSelectorDialog(QDialog):
         self.btn_set_a.setFixedHeight(36)
         self.btn_set_a.setMinimumWidth(160)
         self.btn_set_a.setStyleSheet(
-            "QPushButton { font-size: 13px; font-weight: bold; "
-            "background-color: #2d4a2d; color: #4a9; border: 1px solid #4a9; border-radius: 4px; }"
-            "QPushButton:hover { background-color: #3d5a3d; }"
-            "QPushButton:disabled { color: #555; border-color: #333; }"
+            f"QPushButton {{ font-size: 13px; font-weight: bold; "
+            f"background-color: {theme.color('refsel.a_bg')}; color: {theme.color('refsel.a_fg')}; "
+            f"border: 1px solid {theme.color('refsel.a_fg')}; border-radius: 4px; }}"
+            f"QPushButton:hover {{ background-color: {theme.color('refsel.a_hover')}; }}"
+            f"QPushButton:disabled {{ color: {theme.color('refsel.disabled_fg')}; "
+            f"border-color: {theme.color('refsel.disabled_border')}; }}"
         )
         self.btn_set_a.clicked.connect(lambda: self._assign_ref("a"))
         self.btn_set_a.setEnabled(False)
@@ -92,10 +95,12 @@ class RefSelectorDialog(QDialog):
         self.btn_set_b.setFixedHeight(36)
         self.btn_set_b.setMinimumWidth(160)
         self.btn_set_b.setStyleSheet(
-            "QPushButton { font-size: 13px; font-weight: bold; "
-            "background-color: #1a3a4a; color: #49c; border: 1px solid #49c; border-radius: 4px; }"
-            "QPushButton:hover { background-color: #2a4a5a; }"
-            "QPushButton:disabled { color: #555; border-color: #333; }"
+            f"QPushButton {{ font-size: 13px; font-weight: bold; "
+            f"background-color: {theme.color('refsel.b_bg')}; color: {theme.color('refsel.b_fg')}; "
+            f"border: 1px solid {theme.color('refsel.b_fg')}; border-radius: 4px; }}"
+            f"QPushButton:hover {{ background-color: {theme.color('refsel.b_hover')}; }}"
+            f"QPushButton:disabled {{ color: {theme.color('refsel.disabled_fg')}; "
+            f"border-color: {theme.color('refsel.disabled_border')}; }}"
         )
         self.btn_set_b.clicked.connect(lambda: self._assign_ref("b"))
         self.btn_set_b.setEnabled(False)
@@ -115,7 +120,9 @@ class RefSelectorDialog(QDialog):
         col_a = QVBoxLayout()
         col_a.addWidget(QLabel("Source A (old version):"))
         self.label_a = QLabel("— not selected —")
-        self.label_a.setStyleSheet("color: #888; font-style: italic; padding: 4px;")
+        self.label_a.setStyleSheet(
+            f"color: {theme.color('refsel.muted')}; font-style: italic; padding: 4px;"
+        )
         col_a.addWidget(self.label_a)
         sel_layout.addLayout(col_a)
 
@@ -123,7 +130,9 @@ class RefSelectorDialog(QDialog):
         col_b = QVBoxLayout()
         col_b.addWidget(QLabel("Source B (new version):"))
         self.label_b = QLabel("— not selected —")
-        self.label_b.setStyleSheet("color: #888; font-style: italic; padding: 4px;")
+        self.label_b.setStyleSheet(
+            f"color: {theme.color('refsel.muted')}; font-style: italic; padding: 4px;"
+        )
         col_b.addWidget(self.label_b)
         sel_layout.addLayout(col_b)
 
@@ -223,11 +232,15 @@ class RefSelectorDialog(QDialog):
         if slot == "a":
             self.selected_ref_a = ref_name
             self.label_a.setText(ref_name)
-            self.label_a.setStyleSheet("color: #4a9; font-weight: bold; padding: 4px;")
+            self.label_a.setStyleSheet(
+                f"color: {theme.color('refsel.a_fg')}; font-weight: bold; padding: 4px;"
+            )
         else:
             self.selected_ref_b = ref_name
             self.label_b.setText(ref_name)
-            self.label_b.setStyleSheet("color: #49c; font-weight: bold; padding: 4px;")
+            self.label_b.setStyleSheet(
+                f"color: {theme.color('refsel.b_fg')}; font-weight: bold; padding: 4px;"
+            )
 
         # Enable OK if both refs are selected
         if self.selected_ref_a and self.selected_ref_b:

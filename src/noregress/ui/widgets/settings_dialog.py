@@ -675,18 +675,25 @@ class SettingsDialog(QDialog):
 
         self._health_label.setText("Testing…")
         self._health_label.setStyleSheet("color: #888;")
-        self.repaint()
+        self.btn_health.setEnabled(False)
 
-        try:
-            from noregress.llm.factory import create_provider
+        # Le test réseau (jusqu'à 10 s de timeout) tourne hors du thread UI.
+        from noregress.ui.workers.health_worker import HealthCheckWorker
 
-            provider = create_provider(temp_config)
-            if provider.health_check():
-                self._health_label.setText("✓ Connection successful")
-                self._health_label.setStyleSheet("color: #4a9;")
-            else:
-                self._health_label.setText("✗ Connection failed — check settings and auth")
-                self._health_label.setStyleSheet("color: #e44;")
-        except Exception as exc:
-            self._health_label.setText(f"✗ Error: {exc}")
+        self._health_worker = HealthCheckWorker(temp_config)
+        self._health_worker.result.connect(self._on_health_result)
+        self._health_worker.finished.connect(self._health_worker.deleteLater)
+        self._health_worker.start()
+
+    def _on_health_result(self, ok: bool, error: str) -> None:
+        """Display the health check outcome (signal from the worker thread)."""
+        self.btn_health.setEnabled(True)
+        if ok:
+            self._health_label.setText("✓ Connection successful")
+            self._health_label.setStyleSheet("color: #4a9;")
+        elif error:
+            self._health_label.setText(f"✗ Error: {error}")
+            self._health_label.setStyleSheet("color: #e44;")
+        else:
+            self._health_label.setText("✗ Connection failed — check settings and auth")
             self._health_label.setStyleSheet("color: #e44;")

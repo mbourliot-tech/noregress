@@ -63,6 +63,12 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = settings
 
+        # La palette doit être sélectionnée AVANT la construction des widgets :
+        # ils lisent theme.color() dans leurs constructeurs.
+        from noregress.ui import theme
+
+        theme.set_theme(settings.theme)
+
         # Source state
         self._diff_result: DiffResult | None = None
         self._impact_report = None  # ImpactReport (set after analysis)
@@ -351,6 +357,9 @@ class MainWindow(QMainWindow):
 
     def _apply_theme(self) -> None:
         """Apply a professional dark or light stylesheet."""
+        from noregress.ui import theme
+
+        theme.set_theme(self.settings.theme)
         if self.settings.theme == "dark":
             self.setStyleSheet("""
                 QMainWindow { background-color: #1e1e1e; }
@@ -481,6 +490,8 @@ class MainWindow(QMainWindow):
         self.settings.theme = theme
         self.settings.save()
         self._apply_theme()
+        # Le diff view lit ses couleurs au repaint — un update suffit
+        self.diff_view.refresh_theme()
 
     # --- Layout persistence ---------------------------------------------------
 
@@ -824,16 +835,13 @@ class MainWindow(QMainWindow):
         self._display_file_diff(file_diff)
 
     def _display_file_diff(self, file_diff: FileDiff) -> None:
-        """Show the old and new content of a file in the diff view.
+        """Show the selected file's diff in the side-by-side view.
 
-        Fetches the full file content from the source adapter (Git or FS)
-        and passes it to the DiffView widget for side-by-side rendering.
+        The DiffView renders from the diff hunks alone — no full-content
+        fetch (a ``git show`` per click froze the UI on large files, for
+        parameters the view ignored).
         """
-        # Fetch full content from the appropriate adapter
-        old_content, new_content = self._fetch_file_content(file_diff)
-
-        # Display in the diff view
-        self.diff_view.display(file_diff, old_content, new_content)
+        self.diff_view.display(file_diff)
 
         # Show symbol changes in the status bar
         if file_diff.symbol_changes:
@@ -842,32 +850,6 @@ class MainWindow(QMainWindow):
             )
         else:
             self.status_label.setText(f"Viewing: {file_diff.path}")
-
-    def _fetch_file_content(self, file_diff: FileDiff) -> tuple[str, str]:
-        """Retrieve the old and new content of a file from the source adapter.
-
-        Returns ("", "") if the content cannot be fetched (e.g. binary, missing).
-        """
-        path = file_diff.path
-        old_path = file_diff.old_path or path
-
-        old_content = ""
-        new_content = ""
-
-        try:
-            if self._source_type == "git" and self._git_adapter:
-                old_content = self._git_adapter.get_file_content(self._ref_a, old_path) or ""
-                new_content = self._git_adapter.get_file_content(self._ref_b, path) or ""
-            elif self._source_type == "folder" and self._fs_adapter:
-                old_content = self._fs_adapter.get_file_content("a", old_path) or ""
-                new_content = self._fs_adapter.get_file_content("b", path) or ""
-            elif self._source_type == "zip" and self._zip_adapter:
-                old_content = self._zip_adapter.get_file_content("a", old_path) or ""
-                new_content = self._zip_adapter.get_file_content("b", path) or ""
-        except Exception as exc:
-            logger.warning("Failed to fetch content for %s: %s", path, exc)
-
-        return old_content, new_content
 
     # --- Impact analysis ------------------------------------------------------
 
