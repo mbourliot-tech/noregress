@@ -13,12 +13,11 @@ from pathlib import Path
 
 import pathspec
 
+from noregress.core.changeset import compute_changed_files
 from noregress.core.diff.models import FileStatus
 from noregress.utils.text import decode_text
 
 logger = logging.getLogger(__name__)
-
-_RENAME_SIMILARITY_THRESHOLD = 0.8
 
 
 class ZipAdapter:
@@ -114,86 +113,12 @@ class ZipAdapter:
         files_a = self._walk_files(self._files_a)
         files_b = self._walk_files(self._files_b)
 
-        set_a = set(files_a.keys())
-        set_b = set(files_b.keys())
-
-        added = set_b - set_a
-        deleted = set_a - set_b
-        common = set_a & set_b
-
-        # Detect renames by content similarity
-        renames = self._detect_renames(files_a, files_b, deleted, added)
-
-        results: list[tuple[str, FileStatus, str | None]] = []
-        renamed_old_to_new: dict[str, str] = {}
-        for old_path, new_path in renames.items():
-            results.append((new_path, FileStatus.RENAMED, old_path))
-            renamed_old_to_new[old_path] = new_path
-
-        for path in sorted(deleted):
-            if path not in renamed_old_to_new:
-                results.append((path, FileStatus.DELETED, None))
-
-        renamed_new_set = set(renamed_old_to_new.values())
-        for path in sorted(added):
-            if path not in renamed_new_set:
-                results.append((path, FileStatus.ADDED, None))
-
-        for path in sorted(common):
-            bytes_a = self._read_bytes_from_zip(self._zip_a, files_a[path])
-            bytes_b = self._read_bytes_from_zip(self._zip_b, files_b[path])
-            if bytes_a == bytes_b:
-                continue
-            content_a = decode_text(bytes_a)
-            content_b = decode_text(bytes_b)
-            if content_a is None or content_b is None:
-                # Binary on either side — bytes differ, so it changed
-                results.append((path, FileStatus.MODIFIED, None))
-            elif content_a != content_b:
-                results.append((path, FileStatus.MODIFIED, None))
-            # else: only line endings differ — not a real modification
-
-        return results
-
-    def _detect_renames(
-        self,
-        files_a: dict[str, str],
-        files_b: dict[str, str],
-        deleted: set[str],
-        added: set[str],
-    ) -> dict[str, str]:
-        """Heuristic rename detection by content similarity."""
-        renames: dict[str, str] = {}
-        if not deleted or not added:
-            return renames
-
-        import difflib
-
-        for old_path in sorted(deleted):
-            old_content = self._read_from_zip(self._zip_a, files_a[old_path])
-            if old_content is None:
-                continue
-
-            best_match: str | None = None
-            best_ratio = 0.0
-
-            for new_path in sorted(added):
-                new_content = self._read_from_zip(self._zip_b, files_b[new_path])
-                if new_content is None:
-                    continue
-
-                ratio = difflib.SequenceMatcher(
-                    None, old_content, new_content
-                ).ratio()
-
-                if ratio > best_ratio:
-                    best_ratio = ratio
-                    best_match = new_path
-
-            if best_match is not None and best_ratio >= _RENAME_SIMILARITY_THRESHOLD:
-                renames[old_path] = best_match
-
-        return renames
+        return compute_changed_files(
+            files_a,
+            files_b,
+            lambda path: self._read_bytes_from_zip(self._zip_a, files_a[path]),
+            lambda path: self._read_bytes_from_zip(self._zip_b, files_b[path]),
+        )
 
     # --- Content access -------------------------------------------------------
 

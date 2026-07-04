@@ -111,11 +111,16 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
 ## 3. Performances
 
-- [ ] **Renommage de fichiers O(n·m)** : `_detect_renames` compare chaque supprimé à chaque ajouté
+- [x] **Renommage de fichiers O(n·m)** : `_detect_renames` compare chaque supprimé à chaque ajouté
       avec `SequenceMatcher` sur le contenu intégral, sans borne de taille ni pré-filtre
       (dupliqué dans `fs/adapter.py` et `zipfs/adapter.py`).
-- [ ] **Factoriser `FSAdapter`/`ZipAdapter`** : `get_changed_files`/`_detect_renames` quasi identiques —
+      *Fait (2026-07-05)* : logique partagée extraite dans `core/changeset.py` — égalité exacte
+      d'abord, pré-filtre `quick_ratio`, comparaison approchée refusée > 200 k caractères,
+      détection abandonnée (loggée) > 10 000 paires, contenus ajoutés lus une seule fois.
+- [x] **Factoriser `FSAdapter`/`ZipAdapter`** : `get_changed_files`/`_detect_renames` quasi identiques —
       classe de base commune.
+      *Fait (2026-07-05)* : pas de classe de base — `compute_changed_files(paths, lecteurs d'octets)`
+      dans `core/changeset.py`, les deux adapters ne gardent que la découverte de fichiers.
 - [ ] `content[:match.start()].count("\n")` en O(n²) dans `_find_references` (si conservé).
 
 ## 4. Export / rapports
