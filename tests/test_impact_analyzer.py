@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from noregress.core.diff.models import DiffResult, FileDiff, FileStatus, SymbolChange
+from noregress.core.diff.models import (
+    DiffHunk,
+    DiffLine,
+    DiffResult,
+    FileDiff,
+    FileStatus,
+    LineType,
+    SymbolChange,
+)
 from noregress.core.impact.analyzer import ImpactAnalyzer, Severity, Verdict
 from noregress.core.parser.registry import ParserRegistry
 from noregress.llm.base import LLMProvider, LLMResponse
@@ -194,6 +202,52 @@ class TestAnalyzeWithLLM:
             old_signature="def important_func(x):",
         ))
         return DiffResult(source_a="a", source_b="b", file_diffs=[fd])
+
+    def test_diff_snippet_scoped_per_symbol(self):
+        """Each impact item must carry only the hunks touching its symbol."""
+        fd = FileDiff(path="mod.py", status=FileStatus.MODIFIED)
+        fd.hunks.append(DiffHunk(
+            old_start=2, old_count=1, new_start=2, new_count=1,
+            lines=[DiffLine(LineType.ADDED, None, 2, "return x * 3  # premiere")],
+        ))
+        fd.hunks.append(DiffHunk(
+            old_start=12, old_count=1, new_start=12, new_count=1,
+            lines=[DiffLine(LineType.ADDED, None, 12, "return y - 1  # seconde")],
+        ))
+        fd.symbol_changes.append(SymbolChange(
+            symbol_name="premiere", symbol_kind="function", change_type="body_changed",
+            old_line=1, old_end_line=3, new_line=1, new_end_line=3,
+        ))
+        fd.symbol_changes.append(SymbolChange(
+            symbol_name="seconde", symbol_kind="function", change_type="body_changed",
+            old_line=11, old_end_line=13, new_line=11, new_end_line=13,
+        ))
+        diff = DiffResult(source_a="A", source_b="B", file_diffs=[fd])
+
+        report = ImpactAnalyzer(diff).analyze_static()
+
+        by_name = {item.symbol_name: item for item in report.items}
+        assert "# premiere" in by_name["premiere"].diff_snippet
+        assert "# seconde" not in by_name["premiere"].diff_snippet
+        assert "# seconde" in by_name["seconde"].diff_snippet
+        assert "# premiere" not in by_name["seconde"].diff_snippet
+
+    def test_diff_snippet_falls_back_to_full_file(self):
+        """Ranges that match no hunk must not starve the LLM of the diff."""
+        fd = FileDiff(path="mod.py", status=FileStatus.MODIFIED)
+        fd.hunks.append(DiffHunk(
+            old_start=50, old_count=1, new_start=50, new_count=1,
+            lines=[DiffLine(LineType.ADDED, None, 50, "loin du symbole")],
+        ))
+        fd.symbol_changes.append(SymbolChange(
+            symbol_name="ailleurs", symbol_kind="function", change_type="body_changed",
+            old_line=1, old_end_line=3, new_line=1, new_end_line=3,
+        ))
+        diff = DiffResult(source_a="A", source_b="B", file_diffs=[fd])
+
+        report = ImpactAnalyzer(diff).analyze_static()
+
+        assert "loin du symbole" in report.items[0].diff_snippet
 
     def test_llm_insights_are_merged(self):
         """A valid LLM response should override the static verdict/severity."""

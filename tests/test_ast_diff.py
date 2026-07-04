@@ -282,6 +282,46 @@ class TestASTDiff:
         types = sorted(c.change_type for c in fd.symbol_changes)
         assert types == ["added", "removed"]
 
+    def test_method_change_does_not_report_enclosing_class(self):
+        """A modified method must not also report its class (noise)."""
+        old_code = (
+            "class Panier:\n"
+            "    def total(self, x):\n"
+            "        return x * 2\n"
+        )
+        new_code = (
+            "class Panier:\n"
+            "    def total(self, x):\n"
+            "        return x * 3\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        names = [c.symbol_name for c in fd.symbol_changes]
+        assert names == ["Panier.total"]
+
+    def test_class_change_without_child_change_still_reported(self):
+        """A class body change outside any method must keep its own item."""
+        old_code = (
+            "class Panier:\n"
+            "    TAUX = 0.20\n"
+            "    def total(self, x):\n"
+            "        return x * 2\n"
+        )
+        new_code = (
+            "class Panier:\n"
+            "    TAUX = 0.25\n"
+            "    def total(self, x):\n"
+            "        return x * 2\n"
+        )
+        fd = FileDiff(path="test.py", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        names = [c.symbol_name for c in fd.symbol_changes]
+        assert names == ["Panier"]
+
     def test_javascript_symbols(self):
         """JavaScript function and class declarations should be detected."""
         old_code = "function foo() { return 1; }\n"

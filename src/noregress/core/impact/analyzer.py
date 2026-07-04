@@ -238,12 +238,14 @@ class ImpactAnalyzer:
         report = ImpactReport()
 
         for fd in self.diff_result.file_diffs:
-            diff_snippet = self._build_diff_snippet(fd)
-
             for sc in fd.symbol_changes:
                 old_code = sc.old_signature or ""
                 new_code = sc.new_signature or ""
                 executed = self._symbol_executed(fd, sc)
+                # Chaque symbole reçoit SON diff (les hunks qui le touchent),
+                # pas celui du fichier entier — sinon tous les items d'un même
+                # fichier montrent le même diff au LLM (bruit constaté en recette)
+                diff_snippet = self._build_diff_snippet(fd, sc)
 
                 # Search the full codebase for references to this symbol
                 affected: list[str] = []
@@ -345,16 +347,20 @@ class ImpactAnalyzer:
         )
 
     @staticmethod
-    def _build_diff_snippet(file_diff: FileDiff) -> str:
+    def _build_diff_snippet(file_diff: FileDiff, sc: SymbolChange | None = None) -> str:
         """Extract a unified-diff text snippet from a FileDiff's hunks.
 
         This gives the LLM the actual changed lines (with + / - prefixes)
-        so it can see exactly what was modified.
+        so it can see exactly what was modified. When ``sc`` is given, only
+        the hunks touching that symbol's line ranges are kept; if none match
+        (ranges unknown, lines shifted), falls back to the full-file snippet.
         """
         lines: list[str] = []
         from noregress.core.diff.models import LineType
 
         for hunk in file_diff.hunks:
+            if sc is not None and not ImpactAnalyzer._hunk_touches_symbol(hunk, sc):
+                continue
             lines.append(f"@@ -{hunk.old_start},{hunk.old_count} +{hunk.new_start},{hunk.new_count} @@")
             for line in hunk.lines:
                 if line.line_type == LineType.ADDED:
@@ -364,11 +370,39 @@ class ImpactAnalyzer:
                 else:
                     lines.append(f"  {line.content}")
 
+        if sc is not None and not lines:
+            return ImpactAnalyzer._build_diff_snippet(file_diff)
+
         # Cap to avoid token overflow (~80 lines max)
         if len(lines) > 80:
             lines = lines[:75] + ["... (truncated)"]
 
         return "\n".join(lines)
+
+    @staticmethod
+    def _hunk_touches_symbol(hunk, sc: SymbolChange) -> bool:
+        """Le hunk intersecte-t-il les plages de lignes du symbole ?
+
+        Compare le côté « new » du hunk à [new_line, new_end_line] et le côté
+        « old » à [old_line, old_end_line]. Sans aucune plage connue, le hunk
+        est conservé (pas d'information pour filtrer).
+        """
+
+        def overlap(start1: int, end1: int, start2: int, end2: int) -> bool:
+            return start1 <= end2 and start2 <= end1
+
+        known = False
+        if sc.new_line is not None:
+            known = True
+            hunk_new_end = hunk.new_start + max(hunk.new_count, 1) - 1
+            if overlap(hunk.new_start, hunk_new_end, sc.new_line, sc.new_end_line or sc.new_line):
+                return True
+        if sc.old_line is not None:
+            known = True
+            hunk_old_end = hunk.old_start + max(hunk.old_count, 1) - 1
+            if overlap(hunk.old_start, hunk_old_end, sc.old_line, sc.old_end_line or sc.old_line):
+                return True
+        return not known
 
     # --- LLM-enhanced analysis ------------------------------------------------
 

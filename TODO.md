@@ -79,11 +79,16 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       (`analyzer.py`) — signaler la troncature au LLM et dans l'UI/rapport.
 - [ ] **Pas de call graph** : l'impact est direct uniquement, aucune propagation transitive
       (A appelle la fonction modifiée, B appelle A → B non signalé).
-- [ ] **Double signalement classe + méthode** : un corps de méthode modifié produit deux items
+- [x] **Double signalement classe + méthode** : un corps de méthode modifié produit deux items
       (la classe englobante ET la méthode — constaté en recette réelle le 2026-07-04) ; et le
       `diff_snippet` étant par fichier, plusieurs symboles du même fichier montrent le même
       diff au LLM. Piste : exclure le body_changed d'un scope si un enfant est déjà signalé ;
       découper le diff_snippet par plage de lignes du symbole.
+      *Fait (2026-07-04)* : filtre en fin d'`enrich_with_ast_diff` (body_changed d'un scope
+      supprimé si un enfant `Scope.x` est signalé ; un changement de classe hors méthodes
+      reste signalé) + `_build_diff_snippet(fd, sc)` filtre les hunks par plages du symbole
+      (`old_end_line` ajouté à SymbolChange), repli fichier entier si aucun hunk ne matche.
+      Mesuré sur la recette du jour : 11 items → 6. 4 tests.
 - [ ] Code mort : `ImpactAnalyzer._find_references` (analyzer.py) n'est appelé nulle part.
 
 ## 2. UI — architecture et robustesse

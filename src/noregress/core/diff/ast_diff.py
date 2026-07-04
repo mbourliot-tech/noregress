@@ -58,6 +58,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
                 change_type="renamed",
                 old_symbol_name=old_sym["qualified_name"],
                 old_line=old_sym.get("start_line"),
+                old_end_line=old_sym.get("end_line"),
                 new_line=new_sym.get("start_line"),
                 new_end_line=new_sym.get("end_line"),
                 old_signature=old_sym.get("signature"),
@@ -69,6 +70,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
                 symbol_kind=old_sym["kind"],
                 change_type="removed",
                 old_line=old_sym.get("start_line"),
+                old_end_line=old_sym.get("end_line"),
                 old_signature=old_sym.get("signature"),
             ))
 
@@ -101,6 +103,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
                 symbol_kind=new_sym["kind"],
                 change_type="signature_changed",
                 old_line=old_sym.get("start_line"),
+                old_end_line=old_sym.get("end_line"),
                 new_line=new_sym.get("start_line"),
                 new_end_line=new_sym.get("end_line"),
                 old_signature=old_sym.get("signature"),
@@ -112,9 +115,27 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
                 symbol_kind=new_sym["kind"],
                 change_type="body_changed",
                 old_line=old_sym.get("start_line"),
+                old_end_line=old_sym.get("end_line"),
                 new_line=new_sym.get("start_line"),
                 new_end_line=new_sym.get("end_line"),
             ))
+
+    # Un scope (classe, fonction englobante) dont un enfant est déjà signalé
+    # ne porte aucune information propre : son body_changed vient de l'enfant
+    # (le corps du parent contient celui de l'enfant). Constaté en recette :
+    # chaque méthode modifiée produisait aussi un item pour sa classe.
+    reported_names = {sc.symbol_name for sc in file_diff.symbol_changes}
+    file_diff.symbol_changes = [
+        sc
+        for sc in file_diff.symbol_changes
+        if not (
+            sc.change_type == "body_changed"
+            and any(
+                other != sc.symbol_name and other.startswith(sc.symbol_name + ".")
+                for other in reported_names
+            )
+        )
+    ]
 
 
 def _canonical_signature(sig: str | None) -> str:
