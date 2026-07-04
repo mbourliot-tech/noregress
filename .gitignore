@@ -6,3 +6,9 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# Artefacts de recette (couverture et rapports generes localement)
+.coverage
+coverage.json
+noregress_report.md
+noregress_report.html
