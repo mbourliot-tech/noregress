@@ -322,6 +322,65 @@ class TestASTDiff:
         names = [c.symbol_name for c in fd.symbol_changes]
         assert names == ["Panier"]
 
+    def test_cpp_overload_removed_not_masked_by_sibling(self):
+        """Removing one C++ overload must be detected despite its homonym."""
+        old_code = (
+            "int add(int a, int b) {\n    return a + b;\n}\n"
+            "double add(double a, double b) {\n    return a + b;\n}\n"
+        )
+        new_code = "double add(double a, double b) {\n    return a + b;\n}\n"
+        fd = FileDiff(path="test.cpp", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        assert len(fd.symbol_changes) == 1
+        change = fd.symbol_changes[0]
+        assert change.change_type == "removed"
+        assert change.symbol_name == "add"
+        assert "int a" in (change.old_signature or "")
+
+    def test_java_overload_body_changed_matched_by_signature(self):
+        """A body edit in one Java overload must target THAT overload only."""
+        old_code = (
+            "class Calc {\n"
+            "    int add(int a, int b) {\n        return a + b;\n    }\n"
+            "    double add(double a, double b) {\n        return a + b;\n    }\n"
+            "}\n"
+        )
+        new_code = (
+            "class Calc {\n"
+            "    int add(int a, int b) {\n        return a + b + 1;\n    }\n"
+            "    double add(double a, double b) {\n        return a + b;\n    }\n"
+            "}\n"
+        )
+        fd = FileDiff(path="test.java", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        body_changed = [c for c in fd.symbol_changes if c.change_type == "body_changed"]
+        assert len(body_changed) == 1
+        assert body_changed[0].symbol_name == "Calc.add"
+        assert body_changed[0].old_line == 2  # the int overload, not the double one
+
+    def test_cpp_overload_signature_changed(self):
+        """A parameter added to one overload is a signature change on it alone."""
+        old_code = (
+            "int add(int a, int b) {\n    return a + b;\n}\n"
+            "double add(double a, double b) {\n    return a + b;\n}\n"
+        )
+        new_code = (
+            "int add(int a, int b) {\n    return a + b;\n}\n"
+            "double add(double a, double b, double c) {\n    return a + b + c;\n}\n"
+        )
+        fd = FileDiff(path="test.cpp", status=FileStatus.MODIFIED)
+
+        enrich_with_ast_diff(fd, old_code, new_code)
+
+        assert len(fd.symbol_changes) == 1
+        change = fd.symbol_changes[0]
+        assert change.change_type == "signature_changed"
+        assert "double c" in (change.new_signature or "")
+
     def test_javascript_symbols(self):
         """JavaScript function and class declarations should be detected."""
         old_code = "function foo() { return 1; }\n"

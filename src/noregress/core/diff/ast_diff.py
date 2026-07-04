@@ -37,21 +37,56 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
     old_symbols = registry.extract_symbols(file_diff.path, old_content)
     new_symbols = registry.extract_symbols(file_diff.path, new_content)
 
-    # Index by qualified name so homonyms in different scopes don't collide
-    old_map = {s["qualified_name"]: s for s in old_symbols}
-    new_map = {s["qualified_name"]: s for s in new_symbols}
+    # Group by qualified name so homonyms in different scopes don't collide.
+    # A name can hold several symbols: C++/Java/C# overloads share their
+    # qualified name and would shadow each other in a plain dict.
+    old_groups: dict[str, list[dict]] = {}
+    for s in old_symbols:
+        old_groups.setdefault(s["qualified_name"], []).append(s)
+    new_groups: dict[str, list[dict]] = {}
+    for s in new_symbols:
+        new_groups.setdefault(s["qualified_name"], []).append(s)
 
-    removed_syms = [s for name, s in old_map.items() if name not in new_map]
-    added_syms = [s for name, s in new_map.items() if name not in old_map]
+    pairs: list[tuple[dict, dict]] = []
+    removed_syms: list[dict] = []
+    added_syms: list[dict] = []
+
+    all_names = list(old_groups) + [n for n in new_groups if n not in old_groups]
+    for name in all_names:
+        olds = list(old_groups.get(name, []))
+        news = list(new_groups.get(name, []))
+        # Match overloads by canonical signature first, so each one is
+        # compared with its counterpart rather than with a homonym.
+        for old_sym in list(olds):
+            match = next(
+                (
+                    n
+                    for n in news
+                    if _canonical_signature(n.get("signature"))
+                    == _canonical_signature(old_sym.get("signature"))
+                ),
+                None,
+            )
+            if match is not None:
+                pairs.append((old_sym, match))
+                olds.remove(old_sym)
+                news.remove(match)
+        # Leftovers pair up in source order: same name, different signature
+        # → signature_changed (this also covers the non-overloaded case).
+        while olds and news:
+            pairs.append((olds.pop(0), news.pop(0)))
+        removed_syms.extend(olds)
+        added_syms.extend(news)
 
     # Pair removed+added symbols with near-identical bodies as renames
     renames = _detect_symbol_renames(removed_syms, added_syms)
-    renamed_new_names = set(renames.values())
+    rename_by_old_id = {id(old_sym): new_sym for old_sym, new_sym in renames}
+    renamed_new_ids = {id(new_sym) for _, new_sym in renames}
 
     for old_sym in removed_syms:
-        new_qname = renames.get(old_sym["qualified_name"])
-        if new_qname is not None:
-            new_sym = new_map[new_qname]
+        new_sym = rename_by_old_id.get(id(old_sym))
+        if new_sym is not None:
+            new_qname = new_sym["qualified_name"]
             file_diff.symbol_changes.append(SymbolChange(
                 symbol_name=new_qname,
                 symbol_kind=new_sym["kind"],
@@ -76,7 +111,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
 
     # Detect added symbols (those not consumed by a rename)
     for new_sym in added_syms:
-        if new_sym["qualified_name"] in renamed_new_names:
+        if id(new_sym) in renamed_new_ids:
             continue
         file_diff.symbol_changes.append(SymbolChange(
             symbol_name=new_sym["qualified_name"],
@@ -88,10 +123,8 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
         ))
 
     # Detect changed symbols (signature or body)
-    for name, new_sym in new_map.items():
-        old_sym = old_map.get(name)
-        if old_sym is None:
-            continue
+    for old_sym, new_sym in pairs:
+        name = new_sym["qualified_name"]
         sig_changed = _canonical_signature(old_sym.get("signature")) != _canonical_signature(
             new_sym.get("signature")
         )
@@ -154,7 +187,7 @@ def _canonical_signature(sig: str | None) -> str:
 
 def _detect_symbol_renames(
     removed_syms: list[dict], added_syms: list[dict]
-) -> dict[str, str]:
+) -> list[tuple[dict, dict]]:
     """Pair removed and added symbols that are likely renames.
 
     For each removed symbol, substitutes the candidate's new name for the
@@ -162,9 +195,10 @@ def _detect_symbol_renames(
     scores ~1.0, so small additional edits still pass the threshold.
     Greedy best-match; each added symbol is consumed at most once.
 
-    Returns {old_qualified_name: new_qualified_name}.
+    Returns (old_symbol, new_symbol) pairs — symbol objects, not names,
+    because removed overloads can share a qualified name.
     """
-    renames: dict[str, str] = {}
+    renames: list[tuple[dict, dict]] = []
     if not removed_syms or not added_syms:
         return renames
 
@@ -200,6 +234,6 @@ def _detect_symbol_renames(
                 best_idx = i
 
         if best_idx is not None and best_ratio >= _RENAME_SIMILARITY_THRESHOLD:
-            renames[old_sym["qualified_name"]] = available.pop(best_idx)["qualified_name"]
+            renames.append((old_sym, available.pop(best_idx)))
 
     return renames
