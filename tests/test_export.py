@@ -45,6 +45,38 @@ def _make_test_impact_report() -> ImpactReport:
     ])
 
 
+def _make_covered_impact_report() -> ImpactReport:
+    """ImpactReport crossed with an execution trace (one never-executed symbol)."""
+    report = _make_test_impact_report()
+    report.coverage_loaded = True
+    report.items[0].executed = False
+    return report
+
+
+class TestCoverageInReports:
+    """The execution-trace crossing must surface in both report formats."""
+
+    def test_html_shows_coverage_summary_and_flag(self):
+        result = _make_test_diff_result()
+        html = render_html(result, _make_covered_impact_report())
+
+        assert "jamais exécuté(s) pendant vos tests" in html
+        assert "Jamais exécuté pendant vos tests" in html
+
+    def test_markdown_shows_coverage_summary_and_flag(self):
+        result = _make_test_diff_result()
+        md = render_markdown(result, _make_covered_impact_report())
+
+        assert "jamais exécuté(s) pendant vos tests" in md
+        assert "Jamais exécuté pendant vos tests" in md
+
+    def test_no_coverage_no_mention(self):
+        result = _make_test_diff_result()
+        md = render_markdown(result, _make_test_impact_report())
+
+        assert "exécuté" not in md
+
+
 class TestHTMLRenderer:
     """Tests for the HTML report renderer."""
 

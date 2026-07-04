@@ -11,12 +11,18 @@ dans du code modifié non exercé. Deux scénarios à couvrir : projet AVEC suit
 automatiques, et projet SANS (tests fonctionnels manuels uniquement — legacy, livraisons).
 Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
-- [ ] **Croiser le diff avec une trace d'exécution** (couvre les deux scénarios) :
+- [x] **Croiser le diff avec une trace d'exécution** (couvre les deux scénarios) :
       instrumenter la version B avec `coverage.py` (Python d'abord ; rapport JSON → lignes
       exercées), que l'exécution vienne de la suite pytest **ou d'une session de tests
       fonctionnels manuels** (`coverage run monapp.py` pendant la recette). Croiser avec les
       symboles modifiés. Sortie : « N symboles modifiés, dont X jamais exécutés pendant vos
       tests » — ces X passent en tête du verdict. Meilleur rapport signal/effort.
+      *Fait (2026-07-04)* : `core/coverage.py` (CoverageTrace : parsing `coverage json`,
+      résolution de chemins par suffixe, ligne `def` exclue car exécutée à l'import),
+      `SymbolChange.new_end_line`, annotation `ImpactItem.executed` + tri en tête,
+      synthèse `ImpactReport.coverage_summary`, contexte dans le prompt LLM, action
+      « Charger un rapport de couverture… » (menu Analyse), badge UI, exports HTML/MD.
+      20 tests. Reste : validation de bout en bout sur une vraie trace.
 - [ ] **Plan de recette généré depuis le diff** (scénario sans tests automatiques) :
       produire une check-list de tests fonctionnels ciblée par symbole modifié à partir du
       contexte déjà présent dans le prompt LLM (ancien code, nouveau code, appelants).

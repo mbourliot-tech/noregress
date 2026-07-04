@@ -41,6 +41,19 @@ def build_impact_prompt(item: ImpactItem, source_a: str, source_b: str) -> str:
         f"- Change type: {item.change_type}",
     ]
 
+    # --- Execution trace (coverage) ---
+    if item.executed is False:
+        context_parts.append(
+            "- ATTENTION : ce symbole n'a JAMAIS été exécuté pendant les tests "
+            "de l'utilisateur (trace de couverture fournie). Une régression ici "
+            "ne serait PAS détectée par sa suite de tests — sois plus sévère."
+        )
+    elif item.executed is True:
+        context_parts.append(
+            "- Ce symbole a été exécuté pendant les tests de l'utilisateur "
+            "(trace de couverture fournie)."
+        )
+
     # --- Old vs new signatures ---
     if item.old_signature and item.new_signature:
         context_parts.append("")

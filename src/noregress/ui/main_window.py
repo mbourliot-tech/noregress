@@ -66,6 +66,7 @@ class MainWindow(QMainWindow):
         # Source state
         self._diff_result: DiffResult | None = None
         self._impact_report = None  # ImpactReport (set after analysis)
+        self._coverage_trace = None  # CoverageTrace (set when a report is loaded)
         self._git_adapter: GitAdapter | None = None
         self._fs_adapter: FSAdapter | None = None
         self._zip_adapter = None  # ZipAdapter (set when comparing ZIPs)
@@ -161,6 +162,14 @@ class MainWindow(QMainWindow):
         self.action_analyze_impact.setShortcut(QKeySequence("Ctrl+Shift+A"))
         self.action_analyze_impact.triggered.connect(self._on_analyze_impact)
         analyze_menu.addAction(self.action_analyze_impact)
+
+        self.action_load_coverage = QAction("Charger un rapport de couverture…", self)
+        self.action_load_coverage.setToolTip(
+            "Rapport JSON de coverage.py (coverage json) — croise le diff avec "
+            "votre trace de tests pour repérer les symboles modifiés jamais exécutés"
+        )
+        self.action_load_coverage.triggered.connect(self._on_load_coverage)
+        analyze_menu.addAction(self.action_load_coverage)
 
         self.action_chat = QAction("Interroger le LLM…", self)
         self.action_chat.setShortcut(QKeySequence("Ctrl+K"))
@@ -856,6 +865,39 @@ class MainWindow(QMainWindow):
         )
         dialog.exec()
 
+    def _on_load_coverage(self) -> None:
+        """Load a coverage.py JSON report to cross with the diff.
+
+        The trace is passed to the next impact analysis: modified symbols
+        never executed during the user's tests are flagged and promoted.
+        """
+        from noregress.core.coverage import CoverageTrace
+
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Charger un rapport de couverture (coverage json)",
+            "",
+            "Rapport JSON (*.json);;Tous les fichiers (*)",
+        )
+        if not file_path:
+            return
+
+        try:
+            self._coverage_trace = CoverageTrace.from_json_file(file_path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                "Rapport de couverture invalide",
+                f"Impossible de charger {file_path} :\n{exc}",
+            )
+            return
+
+        n_files = len(self._coverage_trace.executed)
+        self.status_label.setText(
+            f"Trace de couverture chargée ({n_files} fichier(s)) — "
+            "relancez l'analyse d'impact pour croiser avec le diff"
+        )
+
     def _on_analyze_impact(self) -> None:
         """Launch the impact analysis worker (static + optional LLM)."""
         if self._diff_result is None:
@@ -889,6 +931,7 @@ class MainWindow(QMainWindow):
             diff_result=self._diff_result,
             llm_provider=llm_provider,
             content_provider=content_provider,
+            coverage_trace=self._coverage_trace,
             parent=self,
         )
 

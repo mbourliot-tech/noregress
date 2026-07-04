@@ -59,6 +59,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
                 old_symbol_name=old_sym["qualified_name"],
                 old_line=old_sym.get("start_line"),
                 new_line=new_sym.get("start_line"),
+                new_end_line=new_sym.get("end_line"),
                 old_signature=old_sym.get("signature"),
                 new_signature=new_sym.get("signature"),
             ))
@@ -80,6 +81,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
             symbol_kind=new_sym["kind"],
             change_type="added",
             new_line=new_sym.get("start_line"),
+            new_end_line=new_sym.get("end_line"),
             new_signature=new_sym.get("signature"),
         ))
 
@@ -100,6 +102,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
                 change_type="signature_changed",
                 old_line=old_sym.get("start_line"),
                 new_line=new_sym.get("start_line"),
+                new_end_line=new_sym.get("end_line"),
                 old_signature=old_sym.get("signature"),
                 new_signature=new_sym.get("signature"),
             ))
@@ -110,6 +113,7 @@ def enrich_with_ast_diff(file_diff: FileDiff, old_content: str, new_content: str
                 change_type="body_changed",
                 old_line=old_sym.get("start_line"),
                 new_line=new_sym.get("start_line"),
+                new_end_line=new_sym.get("end_line"),
             ))
 
 

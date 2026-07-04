@@ -78,6 +78,9 @@ class SymbolChange:
     old_symbol_name: str | None = None
     old_line: int | None = None
     new_line: int | None = None
+    # Last line of the symbol in the new version — needed to cross the diff
+    # with an execution trace (coverage): [new_line, new_end_line]
+    new_end_line: int | None = None
     old_signature: str | None = None
     new_signature: str | None = None
 

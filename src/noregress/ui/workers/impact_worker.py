@@ -18,6 +18,7 @@ from noregress.llm.base import LLMProvider
 
 if TYPE_CHECKING:
     from noregress.core.content_provider import ContentProvider
+    from noregress.core.coverage import CoverageTrace
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +41,14 @@ class ImpactWorker(QThread):
         diff_result: DiffResult,
         llm_provider: LLMProvider | None = None,
         content_provider: ContentProvider | None = None,
+        coverage_trace: CoverageTrace | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self.diff_result = diff_result
         self.llm_provider = llm_provider
         self.content_provider = content_provider
+        self.coverage_trace = coverage_trace
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -55,7 +58,9 @@ class ImpactWorker(QThread):
     def run(self) -> None:
         """Execute the impact analysis. Called by QThread.start()."""
         try:
-            analyzer = ImpactAnalyzer(self.diff_result, self.content_provider)
+            analyzer = ImpactAnalyzer(
+                self.diff_result, self.content_provider, self.coverage_trace
+            )
 
             # Phase 1: static analysis (searches full codebase for references)
             self.progress.emit(0, 0, "Recherche des références dans le codebase…")

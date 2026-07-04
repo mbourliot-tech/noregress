@@ -78,6 +78,20 @@ class ImpactItemWidget(QFrame):
         file_label.setStyleSheet("color: #888; font-size: 11px; font-family: monospace;")
         layout.addWidget(file_label)
 
+        # --- Execution trace warning ---
+        if item.executed is False:
+            not_run = QLabel(
+                "⚠️ Jamais exécuté pendant vos tests — une régression ici "
+                "passerait inaperçue"
+            )
+            not_run.setWordWrap(True)
+            not_run.setStyleSheet(
+                "color: #e44444; font-size: 11px; font-weight: bold; "
+                "background-color: rgba(228,68,68,0.12); border-radius: 3px; "
+                "padding: 4px;"
+            )
+            layout.addWidget(not_run)
+
         # --- Summary ---
         summary = QLabel(item.summary)
         summary.setWordWrap(True)
@@ -270,9 +284,15 @@ class ImpactPanel(QWidget):
             Verdict.UNDETERMINED: 2,
             Verdict.SAFE: 3,
         }
+        # Never-executed symbols first: that's where regressions that
+        # survived the tests hide.
         sorted_items = sorted(
             report.items,
-            key=lambda i: (verdict_order.get(i.verdict, 99), i.symbol_name),
+            key=lambda i: (
+                i.executed is not False,
+                verdict_order.get(i.verdict, 99),
+                i.symbol_name,
+            ),
         )
 
         for item in sorted_items:
@@ -302,7 +322,13 @@ class ImpactPanel(QWidget):
             count = v_counts.get(v.value, 0)
             if count > 0:
                 v_parts.append(f'<span style="color:{v.color}">{v.label}: {count}</span>')
-        self.summary_label.setText("  |  ".join(v_parts))
+        summary = "  |  ".join(v_parts)
+        if report.coverage_summary:
+            summary = (
+                f'<span style="color:#e44444"><b>{report.coverage_summary}</b></span>'
+                f"<br>{summary}"
+            )
+        self.summary_label.setText(summary)
 
         total = len(report.items)
         self.header_label.setText(f"Analyse d'impact — {total} élément(s)")

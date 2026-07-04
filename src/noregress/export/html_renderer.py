@@ -105,12 +105,24 @@ _HTML_TEMPLATE = """\
         </div>
     </div>
     <h2>Analyse d'impact ({{ impact_report.items|length }} élément(s))</h2>
+    {% if impact_report.coverage_summary %}
+    <div style="margin: 10px 0; padding: 12px 15px; border-radius: 6px;
+                background-color: rgba(228,68,68,0.12); border: 1px solid var(--red);
+                color: var(--red); font-weight: bold;">
+        ⚠️ Couverture des tests : {{ impact_report.coverage_summary }}
+    </div>
+    {% endif %}
     {% for item in impact_report.items %}
     <div class="impact-item" style="border-left: 4px solid {{ item.verdict.color }};">
         <div class="impact-title" style="color: {{ item.verdict.color }};">
             [{{ item.verdict.label }}] {{ item.symbol_kind }} '{{ item.symbol_name }}' — {{ item.change_type }}
         </div>
         <div>Fichier: <code>{{ item.file_path }}</code></div>
+        {% if item.executed is sameas false %}
+        <div style="color: var(--red); font-weight: bold;">
+            ⚠️ Jamais exécuté pendant vos tests — une régression ici passerait inaperçue
+        </div>
+        {% endif %}
         <div>{{ item.summary }}</div>
         {% if item.old_signature or item.new_signature %}
         <div class="diff-block" style="margin: 8px 0;">
@@ -215,11 +227,15 @@ Generated: {{ timestamp }}
 {% if impact_report and impact_report.items %}
 ## Analyse d'impact ({{ impact_report.items|length }} élément(s))
 
+{% if impact_report.coverage_summary %}
+> ⚠️ **Couverture des tests : {{ impact_report.coverage_summary }}**
+{% endif %}
 {% for item in impact_report.items %}
 ### [{{ item.severity.value|upper }}] {{ item.symbol_kind }} `{{ item.symbol_name }}` — {{ item.change_type }}
 
 - **Fichier:** `{{ item.file_path }}`
-- **Synthèse:** {{ item.summary }}
+{% if item.executed is sameas false %}- **⚠️ Jamais exécuté pendant vos tests** — une régression ici passerait inaperçue
+{% endif %}- **Synthèse:** {{ item.summary }}
 {% if item.old_signature or item.new_signature %}
 **Signatures:**
 {% if item.old_signature %}- Ancien: `{{ item.old_signature }}`

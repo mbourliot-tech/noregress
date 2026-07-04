@@ -21,6 +21,7 @@ from noregress.core.parser.registry import ParserRegistry
 
 if TYPE_CHECKING:
     from noregress.core.content_provider import ContentProvider
+    from noregress.core.coverage import CoverageTrace
     from noregress.llm.base import LLMProvider
 
 logger = logging.getLogger(__name__)
@@ -104,6 +105,10 @@ class ImpactItem:
     new_signature: str = ""  # First line of new definition
     diff_snippet: str = ""   # Unified diff of the changed lines
     caller_code: str = ""    # Code snippets from files that reference this symbol
+    # Croisement avec la trace d'exécution (coverage) :
+    # True = exécuté pendant la trace, False = jamais exécuté,
+    # None = pas d'information (pas de trace, fichier absent, symbole supprimé)
+    executed: bool | None = None
 
 
 @dataclass
@@ -111,6 +116,28 @@ class ImpactReport:
     """Aggregated impact analysis result."""
 
     items: list[ImpactItem] = field(default_factory=list)
+    # True quand une trace de couverture a été croisée avec le diff
+    coverage_loaded: bool = False
+
+    @property
+    def coverage_summary(self) -> str | None:
+        """Synthèse du croisement diff × trace d'exécution, ou None sans trace.
+
+        C'est la phrase-clé du rapport : les régressions qui survivent aux
+        tests se cachent dans les symboles modifiés jamais exécutés.
+        """
+        if not self.coverage_loaded:
+            return None
+        total = len(self.items)
+        not_executed = sum(1 for item in self.items if item.executed is False)
+        unknown = sum(1 for item in self.items if item.executed is None)
+        msg = (
+            f"{total} symbole(s) modifié(s), dont {not_executed} jamais "
+            f"exécuté(s) pendant vos tests"
+        )
+        if unknown:
+            msg += f" ({unknown} sans information de couverture)"
+        return msg
 
     @property
     def counts(self) -> dict[str, int]:
@@ -169,9 +196,11 @@ class ImpactAnalyzer:
         self,
         diff_result: DiffResult,
         content_provider: ContentProvider | None = None,
+        coverage_trace: CoverageTrace | None = None,
     ) -> None:
         self.diff_result = diff_result
         self.content_provider = content_provider
+        self.coverage_trace = coverage_trace
         self.registry = ParserRegistry.instance()
 
     # --- Static analysis ------------------------------------------------------
@@ -196,6 +225,7 @@ class ImpactAnalyzer:
             for sc in fd.symbol_changes:
                 old_code = sc.old_signature or ""
                 new_code = sc.new_signature or ""
+                executed = self._symbol_executed(fd, sc)
 
                 # Search the full codebase for references to this symbol
                 affected: list[str] = []
@@ -258,6 +288,7 @@ class ImpactAnalyzer:
                         new_signature=sc.new_signature or "",
                         diff_snippet=diff_snippet,
                         caller_code="\n\n".join(caller_snippets),
+                        executed=executed,
                     ))
                 elif sc.change_type == "body_changed":
                     # body_changed : verdict par défaut UNDETERMINED, le LLM
@@ -276,9 +307,24 @@ class ImpactAnalyzer:
                         new_code=new_code,
                         diff_snippet=diff_snippet,
                         caller_code="\n\n".join(caller_snippets),
+                        executed=executed,
                     ))
 
+        if self.coverage_trace is not None:
+            report.coverage_loaded = True
+            # Les symboles modifiés jamais exécutés passent en tête : c'est
+            # là que se cachent les régressions qui survivent aux tests.
+            report.items.sort(key=lambda item: item.executed is not False)
+
         return report
+
+    def _symbol_executed(self, fd: FileDiff, sc: SymbolChange) -> bool | None:
+        """Croise un symbole modifié avec la trace d'exécution (version B)."""
+        if self.coverage_trace is None or sc.new_line is None:
+            return None
+        return self.coverage_trace.symbol_executed(
+            fd.path, sc.new_line, sc.new_end_line or sc.new_line
+        )
 
     @staticmethod
     def _build_diff_snippet(file_diff: FileDiff) -> str:
