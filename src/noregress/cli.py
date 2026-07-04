@@ -119,6 +119,24 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="SECONDES",
         help="Timeout de chaque exécution de tests A/B (défaut : 900 s)",
     )
+    parser.add_argument(
+        "--golden-cmd",
+        metavar="COMMANDE",
+        help=(
+            "Golden run (test de caractérisation, pour le legacy sans suite "
+            "de tests) : exécute cette commande sur les DEUX versions et "
+            "compare la sortie standard et le code de sortie. Une différence "
+            "= changement de comportement observé, verdict élevé à RISQUE au "
+            "minimum. Ex. : \"python traitement.py donnees.csv\""
+        ),
+    )
+    parser.add_argument(
+        "--golden-timeout",
+        type=int,
+        default=900,
+        metavar="SECONDES",
+        help="Timeout de chaque exécution du golden run (défaut : 900 s)",
+    )
     return parser
 
 
@@ -277,16 +295,25 @@ def main(argv: list[str] | None = None) -> int:
         else:
             report = analyzer.analyze_static()
 
-        # --- Comparaison A/B des tests ----------------------------------------
-        if args.ab_tests:
-            from noregress.core.abtest import run_ab_comparison
+        # --- Exécutions comparées sur les deux versions (A/B, golden run) ------
+        if args.ab_tests or args.golden_cmd:
+            with _materialized_versions(args) as (dir_a, dir_b):
+                if args.ab_tests:
+                    from noregress.core.abtest import run_ab_comparison
 
-            info("Comparaison A/B : exécution des tests sur les deux versions…")
-            with _materialized_versions(args) as (ab_dir_a, ab_dir_b):
-                report.ab_result = run_ab_comparison(
-                    ab_dir_a, ab_dir_b, args.ab_tests, timeout=args.ab_timeout
-                )
-            info(f"  {report.ab_result.summary}")
+                    info("Comparaison A/B : exécution des tests sur les deux versions…")
+                    report.ab_result = run_ab_comparison(
+                        dir_a, dir_b, args.ab_tests, timeout=args.ab_timeout
+                    )
+                    info(f"  {report.ab_result.summary}")
+                if args.golden_cmd:
+                    from noregress.core.goldenrun import run_golden
+
+                    info("Golden run : exécution de la commande sur les deux versions…")
+                    report.golden_result = run_golden(
+                        dir_a, dir_b, args.golden_cmd, timeout=args.golden_timeout
+                    )
+                    info(f"  {report.golden_result.summary}")
 
         # --- Rapport ----------------------------------------------------------
         fmt = args.format

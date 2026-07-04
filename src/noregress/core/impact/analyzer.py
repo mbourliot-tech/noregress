@@ -128,6 +128,9 @@ class ImpactReport:
     # Comparaison A/B des tests (core.abtest.ABTestResult), attachée après
     # coup quand l'utilisateur a fourni une commande de tests
     ab_result: object | None = None
+    # Golden run (core.goldenrun.GoldenRunResult), attaché après coup quand
+    # l'utilisateur a fourni une commande de caractérisation
+    golden_result: object | None = None
 
     @property
     def coverage_summary(self) -> str | None:
@@ -165,19 +168,26 @@ class ImpactReport:
 
         Une régression prouvée par la comparaison A/B des tests (vert en A,
         rouge en B) force le verdict : c'est un fait observé, pas une estimation.
+        Une différence de golden run est aussi un fait observé, mais elle peut
+        être voulue (montée de version) : elle élève le verdict à RISK au
+        minimum, jamais à REGRESSION.
         """
         if self.ab_result is not None and self.ab_result.proven_regressions:
             return Verdict.REGRESSION
 
+        golden_diff = (
+            self.golden_result is not None and not self.golden_result.identical
+        )
+
         if not self.items:
-            return Verdict.SAFE
+            return Verdict.RISK if golden_diff else Verdict.SAFE
 
         has_regression = any(item.verdict == Verdict.REGRESSION for item in self.items)
         if has_regression:
             return Verdict.REGRESSION
 
         has_risk = any(item.verdict == Verdict.RISK for item in self.items)
-        if has_risk:
+        if has_risk or golden_diff:
             return Verdict.RISK
 
         has_undetermined = any(

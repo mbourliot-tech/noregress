@@ -239,6 +239,20 @@ _HTML_TEMPLATE = """\
     {% endif %}
     {% endif %}
 
+    {% if impact_report and impact_report.golden_result %}
+    <h2>Golden run (test de caractérisation)</h2>
+    <p>Commande : <code>{{ impact_report.golden_result.command }}</code></p>
+    <p>{{ impact_report.golden_result.summary }}</p>
+    {% if impact_report.golden_result.output_diff %}
+    <div class="diff-block">
+        <div class="diff-header">Diff de la sortie (A → B)</div>
+        <div class="diff-content">
+            <div class="diff-pane"><pre>{{ impact_report.golden_result.output_diff }}</pre></div>
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+
     <h2>Diffs</h2>
     {% for fd in file_diffs %}
     {% if fd.hunks %}
@@ -376,6 +390,19 @@ en tête : c'est là que les régressions passent inaperçues.
 {% endif %}
 {% if impact_report.ab_result.removed %}
 - **Tests disparus en B :** {% for t in impact_report.ab_result.removed[:10] %}`{{ t }}` {% endfor %}
+{% endif %}
+{% endif %}
+
+{% if impact_report and impact_report.golden_result %}
+## Golden run (test de caractérisation)
+
+- **Commande :** `{{ impact_report.golden_result.command }}`
+- {{ impact_report.golden_result.summary }}
+{% if impact_report.golden_result.output_diff %}
+
+```diff
+{{ impact_report.golden_result.output_diff }}
+```
 {% endif %}
 {% endif %}
 
