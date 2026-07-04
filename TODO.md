@@ -109,8 +109,12 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
 ## 6. Divers
 
-- [ ] Langages sans query de symboles (swift, kotlin, scala, lua, bash, php…) : `_SYMBOL_QUERIES`
+- [x] Langages sans query de symboles (swift, kotlin, scala, lua, bash, php…) : `_SYMBOL_QUERIES`
       couvre 10 langages sur ~25 mappés — les autres n'ont que le diff texte.
+      *Fait (2026-07-04)* : queries ajoutées pour php, swift, kotlin, scala, lua, bash
+      (grammaires sondées ; kotlin sans fields → repli par enfant direct dans
+      `_qualify_name`, lua `Panier.total` via dot_index_expression, protocol/trait/object
+      gérés). Seul yaml reste sans symboles (rien à extraire). 7 tests par langage.
 - [ ] `_on_open_repo`/`_on_open_folders` ne ferment pas un `_zip_adapter` encore ouvert (fuite de handle
       au changement de source).
 - [ ] `datetime.now()` sans timezone dans les exports.
