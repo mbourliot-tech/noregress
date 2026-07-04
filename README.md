@@ -11,6 +11,7 @@ Compare two versions of a codebase (Git commits/branches/tags or two folders), v
 - **Multi-language parsing** — tree-sitter powered AST analysis (Python, JS/TS, Java, C#, Go, C/C++, Rust, Ruby, ...)
 - **Visual diff** — side-by-side file comparison with syntax highlighting
 - **Side-effect analysis** — detect breaking changes (removed/renamed/signature-changed symbols) and assess risk with LLM (Ollama local or external API)
+- **Execution trace crossing** — load a coverage report (coverage.py JSON, LCOV, Cobertura XML) and flag modified symbols that were **never executed during your tests** — where regressions that survive a green test suite hide. See [docs/trace-execution.md](docs/trace-execution.md) (French)
 - **Export** — generate HTML and Markdown reports
 
 ## Quick start
