@@ -211,6 +211,21 @@ class TestAnalyzeWithLLM:
         assert item.severity == Severity.INFO
         assert item.llm_reasoning == "Fonction morte, aucun appelant."
 
+    def test_manual_checks_are_merged(self):
+        """The LLM's manual test checklist should land on the item."""
+        provider = _FakeProvider(LLMResponse(
+            verdict=Verdict.RISK,
+            manual_checks=[
+                "Supprimer un élément — vérifier l'absence d'erreur",
+                "Appeler l'API sans paramètre — vérifier le message",
+            ],
+        ))
+        report = ImpactAnalyzer(self._make_diff()).analyze_with_llm(provider)
+
+        item = report.items[0]
+        assert len(item.manual_checks) == 2
+        assert "Supprimer un élément" in item.manual_checks[0]
+
     def test_unparseable_response_keeps_static_verdict(self):
         """A non-JSON LLM response must not silently blank the item."""
         provider = _FakeProvider(LLMResponse(raw="désolé, je ne peux pas", parsed_ok=False))

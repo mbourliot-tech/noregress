@@ -53,6 +53,37 @@ def _make_covered_impact_report() -> ImpactReport:
     return report
 
 
+class TestManualChecksInReports:
+    """The manual test checklist (plan de recette) must surface in both formats."""
+
+    def _report_with_checks(self) -> ImpactReport:
+        report = _make_test_impact_report()
+        report.items[0].manual_checks = [
+            "Appeler greet() sans second argument — vérifier 'Hello' par défaut",
+        ]
+        return report
+
+    def test_html_has_recette_section(self):
+        result = _make_test_diff_result()
+        html = render_html(result, self._report_with_checks())
+
+        assert "Plan de recette" in html
+        assert "vérifier &#39;Hello&#39; par défaut" in html or "vérifier 'Hello' par défaut" in html
+
+    def test_markdown_has_recette_checklist(self):
+        result = _make_test_diff_result()
+        md = render_markdown(result, self._report_with_checks())
+
+        assert "## Plan de recette" in md
+        assert "- [ ] Appeler greet() sans second argument" in md
+
+    def test_no_checks_no_section(self):
+        result = _make_test_diff_result()
+        md = render_markdown(result, _make_test_impact_report())
+
+        assert "Plan de recette" not in md
+
+
 class TestCoverageInReports:
     """The execution-trace crossing must surface in both report formats."""
 

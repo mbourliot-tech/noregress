@@ -129,6 +129,17 @@ class ImpactItemWidget(QFrame):
                 rec_label.setStyleSheet("color: #ddd; font-size: 11px; padding-left: 12px;")
                 layout.addWidget(rec_label)
 
+        # --- Manual test checklist (plan de recette) ---
+        if item.manual_checks:
+            checks_title = QLabel("🧪 Plan de recette (tests manuels):")
+            checks_title.setStyleSheet("color: #6bb6ff; font-size: 11px; font-weight: bold;")
+            layout.addWidget(checks_title)
+            for check in item.manual_checks:
+                check_label = QLabel(f"☐ {check}")
+                check_label.setWordWrap(True)
+                check_label.setStyleSheet("color: #ddd; font-size: 11px; padding-left: 12px;")
+                layout.addWidget(check_label)
+
         # --- Navigate button ---
         btn = QPushButton(f"→ Voir {item.file_path}")
         btn.setFixedHeight(24)

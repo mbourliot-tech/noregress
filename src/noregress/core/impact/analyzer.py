@@ -95,6 +95,8 @@ class ImpactItem:
     summary: str
     affected_locations: list[str] = field(default_factory=list)
     recommendations: list[str] = field(default_factory=list)
+    # Plan de recette : tests fonctionnels manuels ciblés (proposés par le LLM)
+    manual_checks: list[str] = field(default_factory=list)
     llm_reasoning: str = ""
     # Verdict de régression (donné par le LLM ou déduit statiquement)
     verdict: Verdict = Verdict.UNDETERMINED
@@ -171,6 +173,11 @@ class ImpactReport:
             return Verdict.UNDETERMINED
 
         return Verdict.SAFE
+
+    @property
+    def has_manual_checks(self) -> bool:
+        """True si au moins un item porte un plan de recette (pour les rapports)."""
+        return any(item.manual_checks for item in self.items)
 
     @property
     def verdict_counts(self) -> dict[str, int]:
@@ -406,6 +413,8 @@ class ImpactAnalyzer:
                     item.verdict = response.verdict
                 if response.recommendations:
                     item.recommendations = response.recommendations
+                if response.manual_checks:
+                    item.manual_checks = response.manual_checks
                 if response.summary:
                     item.summary = response.summary
             except Exception as exc:

@@ -131,6 +131,16 @@ Analyse le changement de code ci-dessus pour détecter les effets de bord potent
    SOIS TRANCHÉ. Ne reste pas dans le flou. Si tu hésites entre "risk" et "safe",
    choisis "risk". Si tu hésites entre "regression" et "risk", choisis "regression".
 
+5. **PLAN DE RECETTE** : propose une check-list de tests fonctionnels MANUELS
+   ciblés sur ce changement précis, pour un testeur qui n'a PAS de suite de tests
+   automatique. Chaque entrée = une action concrète + le résultat attendu, dérivés
+   du diff : le cas nominal, puis les cas limites que le changement introduit ou
+   modifie (bornes, valeurs nulles, branches nouvelles, gestion d'erreur).
+   Ex. pour compute_discount modifié : "Passer une commande avec remise > 50 % —
+   vérifier que le plafond de 50 % s'applique". 2 à 5 entrées, les plus
+   discriminantes d'abord. Si le changement est purement cosmétique (verdict
+   "safe" sans comportement observable modifié), liste vide.
+
 ## Format de sortie
 Réponds avec UNIQUEMENT un objet JSON (pas de markdown, pas de texte avant/après) :
 {
@@ -139,6 +149,7 @@ Réponds avec UNIQUEMENT un objet JSON (pas de markdown, pas de texte avant/apr�
   "summary": "Une phrase de synthèse du risque en français",
   "reasoning": "Explication détaillée du risque en français, en référençant le code modifié et les appelants",
   "recommendations": ["Action concrète 1", "Action concrète 2"],
+  "manual_checks": ["Action de test manuel — résultat attendu", ...],
   "affected_locations": ["fichier:ligne", ...]
 }
 """

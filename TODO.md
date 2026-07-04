@@ -26,11 +26,15 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       *Généralisé au-delà de Python (2026-07-04)* : formats LCOV (C/C++, JS/TS, Rust,
       Swift, Dart…) et Cobertura XML (Java, .NET, PHP…) en plus de coverage.py JSON,
       détection automatique sur le contenu (`CoverageTrace.from_file`). 9 tests de plus.
-- [ ] **Plan de recette généré depuis le diff** (scénario sans tests automatiques) :
+- [x] **Plan de recette généré depuis le diff** (scénario sans tests automatiques) :
       produire une check-list de tests fonctionnels ciblée par symbole modifié à partir du
       contexte déjà présent dans le prompt LLM (ancien code, nouveau code, appelants).
       Ex. « compute_discount a changé : vérifier commande avec remise > 50 %, sans remise,
       montant nul ». Peu coûteux (variante du prompt + section du rapport), forte valeur.
+      *Fait (2026-07-04)* : consigne n° 5 + champ `manual_checks` dans le prompt/JSON,
+      propagé LLMResponse → ImpactItem, section « 🧪 Plan de recette » par item dans
+      l'UI, section agrégée « Plan de recette » dans les exports HTML/MD (check-list
+      `- [ ]`, symboles jamais exécutés en tête grâce au tri couverture). 4 tests.
 - [ ] **Comparaison comportementale A/B ciblée** (scénario avec tests) : identifier les tests
       qui exercent les symboles modifiés, les exécuter sur les deux versions, comparer.
       Un test vert en A et rouge en B est une régression *prouvée*, plus un risque estimé.

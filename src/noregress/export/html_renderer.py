@@ -171,8 +171,40 @@ _HTML_TEMPLATE = """\
             {% endfor %}
         </ul>
         {% endif %}
+        {% if item.manual_checks %}
+        <div>🧪 Plan de recette (tests manuels):</div>
+        <ul class="impact-recs">
+            {% for check in item.manual_checks %}
+            <li>☐ {{ check }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
     </div>
     {% endfor %}
+
+    {% if impact_report.has_manual_checks %}
+    <h2>Plan de recette</h2>
+    <p>Check-list de tests fonctionnels manuels ciblée sur les symboles modifiés —
+       à dérouler pendant la recette. Les symboles jamais exécutés pendant vos
+       tests sont en tête : c'est là que les régressions passent inaperçues.</p>
+    {% for item in impact_report.items %}
+    {% if item.manual_checks %}
+    <div class="impact-item" style="border-left: 4px solid var(--blue);">
+        <div class="impact-title">
+            {{ item.symbol_kind }} '{{ item.symbol_name }}' — <code>{{ item.file_path }}</code>
+            {% if item.executed is sameas false %}
+            <span style="color: var(--red);">⚠️ jamais exécuté pendant vos tests</span>
+            {% endif %}
+        </div>
+        <ul class="impact-recs">
+            {% for check in item.manual_checks %}
+            <li>☐ {{ check }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+    {% endfor %}
+    {% endif %}
     {% endif %}
 
     <h2>Diffs</h2>
@@ -265,7 +297,29 @@ Generated: {{ timestamp }}
 {% for rec in item.recommendations %}  - {{ rec }}
 {% endfor %}
 {% endif %}
+{% if item.manual_checks %}
+- **Plan de recette (tests manuels):**
+{% for check in item.manual_checks %}  - [ ] {{ check }}
 {% endfor %}
+{% endif %}
+{% endfor %}
+
+{% if impact_report.has_manual_checks %}
+## Plan de recette
+
+Check-list de tests fonctionnels manuels ciblée sur les symboles modifiés — à
+dérouler pendant la recette. Les symboles jamais exécutés pendant vos tests sont
+en tête : c'est là que les régressions passent inaperçues.
+
+{% for item in impact_report.items %}
+{% if item.manual_checks %}
+### {{ item.symbol_kind }} `{{ item.symbol_name }}` — `{{ item.file_path }}`{% if item.executed is sameas false %} ⚠️ *jamais exécuté pendant vos tests*{% endif %}
+
+{% for check in item.manual_checks %}- [ ] {{ check }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endif %}
 {% endif %}
 
 ## Symbol Changes Detail
