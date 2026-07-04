@@ -120,6 +120,9 @@ class ImpactReport:
     items: list[ImpactItem] = field(default_factory=list)
     # True quand une trace de couverture a été croisée avec le diff
     coverage_loaded: bool = False
+    # Comparaison A/B des tests (core.abtest.ABTestResult), attachée après
+    # coup quand l'utilisateur a fourni une commande de tests
+    ab_result: object | None = None
 
     @property
     def coverage_summary(self) -> str | None:
@@ -154,7 +157,13 @@ class ImpactReport:
         """Verdict global agrégé — le verdict le plus grave parmi tous les items.
 
         REGRESSION > RISK > UNDETERMINED > SAFE
+
+        Une régression prouvée par la comparaison A/B des tests (vert en A,
+        rouge en B) force le verdict : c'est un fait observé, pas une estimation.
         """
+        if self.ab_result is not None and self.ab_result.proven_regressions:
+            return Verdict.REGRESSION
+
         if not self.items:
             return Verdict.SAFE
 

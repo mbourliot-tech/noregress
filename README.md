@@ -42,6 +42,10 @@ noregress-cli --zips delivery-a.zip delivery-b.zip --format html -o report.html
 
 # Exit codes for CI: 0 = ok, 1 = --fail-on threshold reached, 2 = error
 noregress-cli --git . v1.2 v1.3 --fail-on risk
+
+# A/B test comparison: run your test suite on BOTH versions; a test green
+# on A and red on B is a proven regression (verdict forced to REGRESSION)
+noregress-cli --git . v1.2 v1.3 --ab-tests "python -m pytest --junitxml={junitxml}"
 ```
 
 ## Architecture

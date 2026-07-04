@@ -207,6 +207,30 @@ _HTML_TEMPLATE = """\
     {% endif %}
     {% endif %}
 
+    {% if impact_report and impact_report.ab_result %}
+    <h2>Comparaison A/B des tests</h2>
+    <p>Commande : <code>{{ impact_report.ab_result.command }}</code></p>
+    <p>{{ impact_report.ab_result.summary }}</p>
+    {% if impact_report.ab_result.proven_regressions %}
+    <div class="impact-item" style="border-left: 4px solid var(--red);">
+        <div class="impact-title" style="color: var(--red);">
+            ⛔ Régressions prouvées (vert en A → rouge en B)
+        </div>
+        <ul>
+            {% for t in impact_report.ab_result.proven_regressions %}
+            <li><code>{{ t }}</code></li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+    {% if impact_report.ab_result.removed %}
+    <p>Tests disparus en B :
+        {% for t in impact_report.ab_result.removed[:10] %}<code>{{ t }}</code> {% endfor %}
+        {% if impact_report.ab_result.removed|length > 10 %}… (+{{ impact_report.ab_result.removed|length - 10 }}){% endif %}
+    </p>
+    {% endif %}
+    {% endif %}
+
     <h2>Diffs</h2>
     {% for fd in file_diffs %}
     {% if fd.hunks %}
@@ -319,6 +343,23 @@ en tête : c'est là que les régressions passent inaperçues.
 {% endfor %}
 {% endif %}
 {% endfor %}
+{% endif %}
+{% endif %}
+
+{% if impact_report and impact_report.ab_result %}
+## Comparaison A/B des tests
+
+- **Commande :** `{{ impact_report.ab_result.command }}`
+- {{ impact_report.ab_result.summary }}
+{% if impact_report.ab_result.proven_regressions %}
+
+### ⛔ Régressions prouvées (vert en A → rouge en B)
+
+{% for t in impact_report.ab_result.proven_regressions %}- `{{ t }}`
+{% endfor %}
+{% endif %}
+{% if impact_report.ab_result.removed %}
+- **Tests disparus en B :** {% for t in impact_report.ab_result.removed[:10] %}`{{ t }}` {% endfor %}
 {% endif %}
 {% endif %}
 

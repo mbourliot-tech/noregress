@@ -13,13 +13,17 @@ Exemples :
     noregress-cli --git . v1.2 v1.3 --coverage coverage.json -o rapport.md
     noregress-cli --folders ancienne/ nouvelle/ --llm --fail-on risk
     noregress-cli --zips livraison-a.zip livraison-b.zip --format html
+    noregress-cli --git . v1.2 v1.3 --ab-tests "python -m pytest --junitxml={junitxml}"
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import shutil
 import sys
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from noregress.config.settings import Settings
@@ -87,7 +91,62 @@ def _build_parser() -> argparse.ArgumentParser:
         default="regression",
         help="Seuil du code de sortie 1 (défaut : regression)",
     )
+    parser.add_argument(
+        "--ab-tests",
+        metavar="COMMANDE",
+        help=(
+            "Comparaison A/B : exécute cette commande de tests sur les DEUX "
+            "versions et compare les issues test par test (vert en A → rouge "
+            "en B = régression prouvée, verdict forcé à REGRESSION). La "
+            "commande doit contenir {junitxml}, remplacé par le chemin du "
+            "rapport JUnit attendu. Ex. : \"python -m pytest --junitxml={junitxml}\""
+        ),
+    )
+    parser.add_argument(
+        "--ab-timeout",
+        type=int,
+        default=900,
+        metavar="SECONDES",
+        help="Timeout de chaque exécution de tests A/B (défaut : 900 s)",
+    )
     return parser
+
+
+@contextmanager
+def _materialized_versions(args):
+    """Fournit (dir_a, dir_b) sur disque pour exécuter les tests A/B.
+
+    Dossiers : utilisés tels quels. ZIP : extraits dans un dossier temporaire.
+    Git : deux ``git worktree`` détachés, supprimés à la sortie.
+    """
+    if args.folders:
+        yield args.folders[0], args.folders[1]
+    elif args.zips:
+        import zipfile
+
+        with tempfile.TemporaryDirectory(prefix="noregress-ab-") as tmp:
+            dir_a, dir_b = Path(tmp) / "a", Path(tmp) / "b"
+            zipfile.ZipFile(args.zips[0]).extractall(dir_a)
+            zipfile.ZipFile(args.zips[1]).extractall(dir_b)
+            yield str(dir_a), str(dir_b)
+    else:
+        from git import Repo
+
+        repo_path, ref_a, ref_b = args.git
+        repo = Repo(repo_path)
+        tmp = tempfile.mkdtemp(prefix="noregress-ab-")
+        wt_a, wt_b = str(Path(tmp) / "a"), str(Path(tmp) / "b")
+        repo.git.worktree("add", "--detach", wt_a, ref_a)
+        try:
+            repo.git.worktree("add", "--detach", wt_b, ref_b)
+            yield wt_a, wt_b
+        finally:
+            for wt in (wt_a, wt_b):
+                try:
+                    repo.git.worktree("remove", "--force", wt)
+                except Exception:
+                    logger.warning("Worktree non supprimé : %s", wt)
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _verdict_fails(report: ImpactReport, threshold: str) -> bool:
@@ -196,6 +255,17 @@ def main(argv: list[str] | None = None) -> int:
                 report = analyzer.analyze_static()
         else:
             report = analyzer.analyze_static()
+
+        # --- Comparaison A/B des tests ----------------------------------------
+        if args.ab_tests:
+            from noregress.core.abtest import run_ab_comparison
+
+            info("Comparaison A/B : exécution des tests sur les deux versions…")
+            with _materialized_versions(args) as (ab_dir_a, ab_dir_b):
+                report.ab_result = run_ab_comparison(
+                    ab_dir_a, ab_dir_b, args.ab_tests, timeout=args.ab_timeout
+                )
+            info(f"  {report.ab_result.summary}")
 
         # --- Rapport ----------------------------------------------------------
         fmt = args.format

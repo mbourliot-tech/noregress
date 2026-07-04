@@ -35,9 +35,16 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       propagé LLMResponse → ImpactItem, section « 🧪 Plan de recette » par item dans
       l'UI, section agrégée « Plan de recette » dans les exports HTML/MD (check-list
       `- [ ]`, symboles jamais exécutés en tête grâce au tri couverture). 4 tests.
-- [ ] **Comparaison comportementale A/B ciblée** (scénario avec tests) : identifier les tests
+- [x] **Comparaison comportementale A/B ciblée** (scénario avec tests) : identifier les tests
       qui exercent les symboles modifiés, les exécuter sur les deux versions, comparer.
       Un test vert en A et rouge en B est une régression *prouvée*, plus un risque estimé.
+      *Fait (2026-07-04), version suite complète* : `core/abtest.py` (commande de tests
+      avec placeholder `{junitxml}`, parsing JUnit XML, classification prouvée/réparé/
+      nouveau/disparu), CLI `--ab-tests`/`--ab-timeout` (matérialisation : dossiers directs,
+      `git worktree` détachés, ZIP extraits), régression prouvée → verdict global forcé à
+      REGRESSION, sections exports HTML/MD. 9 tests dont e2e pytest réel. Restent le
+      *ciblage* (n'exécuter que les tests touchant les symboles modifiés — nécessite la
+      couverture par test) et l'intégration UI.
 - [ ] **Tests de caractérisation générés** (scénario sans tests, ambitieux) : générer des tests
       golden-master qui capturent le comportement de la version A sur les symboles modifiés,
       les exécuter sur B ; toute différence = changement de comportement à examiner. Fragile
