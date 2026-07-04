@@ -136,6 +136,8 @@ class ImpactItemWidget(QFrame):
             layout.addWidget(checks_title)
             for check in item.manual_checks:
                 check_label = QLabel(f"☐ {check}")
+                # Texte LLM affiché tel quel — jamais interprété comme du HTML
+                check_label.setTextFormat(Qt.TextFormat.PlainText)
                 check_label.setWordWrap(True)
                 check_label.setStyleSheet("color: #ddd; font-size: 11px; padding-left: 12px;")
                 layout.addWidget(check_label)
@@ -147,6 +149,9 @@ class ImpactItemWidget(QFrame):
             layout.addWidget(sugg_title)
             for snippet in item.suggested_tests:
                 snippet_label = QLabel(snippet)
+                # Du code (`assert x < y`, generics `List<String>`) serait
+                # corrompu par l'auto-détection rich text de QLabel
+                snippet_label.setTextFormat(Qt.TextFormat.PlainText)
                 snippet_label.setWordWrap(True)
                 snippet_label.setTextInteractionFlags(
                     Qt.TextInteractionFlag.TextSelectableByMouse
