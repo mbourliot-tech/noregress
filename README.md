@@ -46,6 +46,10 @@ noregress-cli --git . v1.2 v1.3 --fail-on risk
 # A/B test comparison: run your test suite on BOTH versions; a test green
 # on A and red on B is a proven regression (verdict forced to REGRESSION)
 noregress-cli --git . v1.2 v1.3 --ab-tests "python -m pytest --junitxml={junitxml}"
+
+# Dependency upgrade: diff the DEPENDENCY's two versions, but search usages
+# of the changed API in YOUR project (the caller code)
+noregress-cli --folders libfoo-1.2/ libfoo-2.0/ --project-dir ./my-app
 ```
 
 ## Architecture

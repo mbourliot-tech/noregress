@@ -67,6 +67,9 @@ class MainWindow(QMainWindow):
         self._diff_result: DiffResult | None = None
         self._impact_report = None  # ImpactReport (set after analysis)
         self._coverage_trace = None  # CoverageTrace (set when a report is loaded)
+        # Scénario dépendance : projet appelant où chercher les usages
+        # (les deux sources comparées étant les versions de la dépendance)
+        self._project_dir: str | None = None
         self._git_adapter: GitAdapter | None = None
         self._fs_adapter: FSAdapter | None = None
         self._zip_adapter = None  # ZipAdapter (set when comparing ZIPs)
@@ -171,6 +174,15 @@ class MainWindow(QMainWindow):
         )
         self.action_load_coverage.triggered.connect(self._on_load_coverage)
         analyze_menu.addAction(self.action_load_coverage)
+
+        self.action_set_project_dir = QAction("Définir le projet appelant…", self)
+        self.action_set_project_dir.setToolTip(
+            "Scénario montée de version d'une dépendance : les sources comparées "
+            "sont les versions de la dépendance, et les usages des symboles "
+            "modifiés sont cherchés dans ce projet (le code appelant)"
+        )
+        self.action_set_project_dir.triggered.connect(self._on_set_project_dir)
+        analyze_menu.addAction(self.action_set_project_dir)
 
         self.action_chat = QAction("Interroger le LLM…", self)
         self.action_chat.setShortcut(QKeySequence("Ctrl+K"))
@@ -899,6 +911,28 @@ class MainWindow(QMainWindow):
             "relancez l'analyse d'impact pour croiser avec le diff"
         )
 
+    def _on_set_project_dir(self) -> None:
+        """Choose the caller project for the dependency-upgrade scenario.
+
+        References to changed symbols are then searched in this project
+        instead of version B of the compared trees. Cancelling the dialog
+        clears the setting (back to searching in version B).
+        """
+        folder = QFileDialog.getExistingDirectory(
+            self, "Projet appelant (usages de la dépendance)", self._project_dir or ""
+        )
+        if not folder:
+            self._project_dir = None
+            self.status_label.setText(
+                "Projet appelant retiré — usages cherchés dans la version B"
+            )
+            return
+        self._project_dir = folder
+        self.status_label.setText(
+            f"Usages cherchés dans le projet appelant : {folder} — "
+            "relancez l'analyse d'impact"
+        )
+
     def _on_analyze_impact(self) -> None:
         """Launch the impact analysis worker (static + optional LLM)."""
         if self._diff_result is None:
@@ -960,6 +994,13 @@ class MainWindow(QMainWindow):
         """
         from noregress.core.content_provider import create_content_provider
 
+        # Scénario dépendance : le projet appelant prime sur la version B
+        if self._project_dir:
+            return create_content_provider(
+                source_type="folder",
+                fs_dir=self._project_dir,
+                ignore_patterns=self.settings.ignore_patterns,
+            )
         if self._source_type == "git" and self._git_adapter and self._ref_b:
             return create_content_provider(
                 source_type="git",

@@ -57,9 +57,13 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       de bruit ailleurs) ; 1-3 cas de test automatisés (titre + code, framework standard
       du langage), propagés jusqu'à l'UI (snippets sélectionnables) et aux exports
       (fences de code). 5 tests.
-- [ ] **Scénario mise à jour de dépendance** : comparer les deux versions de la dépendance mais
+- [x] **Scénario mise à jour de dépendance** : comparer les deux versions de la dépendance mais
       chercher les usages de l'API modifiée dans le projet *utilisateur* (le content provider doit
       pouvoir pointer vers un 3e arbre : le code appelant).
+      *Fait (2026-07-04)* : l'abstraction ContentProvider le permettait déjà — ajout du
+      câblage : CLI `--project-dir DOSSIER` et UI « Définir le projet appelant… »
+      (menu Analyse ; annuler le dialogue retire le réglage). Une API supprimée encore
+      appelée dans le projet → REGRESSION prouvée statiquement, exit 1. 3 tests.
 - [x] Prérequis pratique : **mode CLI headless** produisant le rapport Markdown sans UI, pour
       intégrer tout ça en CI à chaque montée de version.
       *Fait (2026-07-04)* : `noregress-cli` (`src/noregress/cli.py`) — sources git/dossiers/ZIP,

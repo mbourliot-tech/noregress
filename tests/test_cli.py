@@ -112,3 +112,54 @@ class TestCli:
 
     def test_missing_source_exit_2(self, tmp_path):
         assert main(["--folders", str(tmp_path / "absent_a"), str(tmp_path / "absent_b")]) == 2
+
+
+class TestDependencyScenario:
+    """--project-dir : le diff porte sur la dépendance, les usages sur le projet."""
+
+    def setup_method(self):
+        ParserRegistry.reset()
+
+    def _make_trees(self, tmp_path) -> tuple[str, str, str]:
+        # Deux versions de la dépendance : send_v1 supprimée en B
+        dep_a = _write_tree(tmp_path / "dep_a", {
+            "mailer.py": "def send_v1(to):\n    return to\n",
+        })
+        dep_b = _write_tree(tmp_path / "dep_b", {
+            "mailer.py": "def send_v2(to, cc):\n    return [to, cc]\n\n\ndef autre(x):\n    return x\n",
+        })
+        # Le projet utilisateur appelle encore l'API supprimée
+        project = _write_tree(tmp_path / "monprojet", {
+            "app.py": "from mailer import send_v1\n\nsend_v1('bob')\n",
+        })
+        return dep_a, dep_b, project
+
+    def test_usages_found_in_caller_project(self, tmp_path):
+        dep_a, dep_b, project = self._make_trees(tmp_path)
+        out = tmp_path / "rapport.md"
+
+        code = main([
+            "--folders", dep_a, dep_b,
+            "--project-dir", project,
+            "-o", str(out),
+        ])
+
+        # send_v1 supprimée + encore appelée dans le projet → REGRESSION → exit 1
+        assert code == 1
+        content = out.read_text(encoding="utf-8")
+        assert "send_v1" in content
+        assert "app.py" in content  # la référence vient bien du 3e arbre
+
+    def test_without_project_dir_no_regression(self, tmp_path):
+        dep_a, dep_b, _ = self._make_trees(tmp_path)
+
+        # Sans le 3e arbre, aucune référence à send_v1 dans la version B de la
+        # dépendance : suppression classée RISK, pas REGRESSION
+        assert main(["--folders", dep_a, dep_b]) == 0
+
+    def test_missing_project_dir_exit_2(self, tmp_path):
+        dep_a, dep_b, _ = self._make_trees(tmp_path)
+        assert main([
+            "--folders", dep_a, dep_b,
+            "--project-dir", str(tmp_path / "inexistant"),
+        ]) == 2

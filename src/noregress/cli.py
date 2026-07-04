@@ -69,6 +69,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Trace d'exécution de la version B (coverage.py JSON, LCOV ou Cobertura XML)",
     )
     parser.add_argument(
+        "--project-dir",
+        metavar="DOSSIER",
+        help=(
+            "Scénario montée de version d'une dépendance : les deux sources "
+            "comparées sont les versions de la DÉPENDANCE, et les usages des "
+            "symboles modifiés sont cherchés dans CE projet (le code appelant) "
+            "au lieu de la version B"
+        ),
+    )
+    parser.add_argument(
         "--llm",
         action="store_true",
         help="Analyse LLM (configuration lue dans les paramètres de l'application)",
@@ -219,7 +229,18 @@ def main(argv: list[str] | None = None) -> int:
             info(f"Trace de couverture chargée ({len(coverage_trace.executed)} fichier(s)).")
 
         # --- Analyse d'impact -------------------------------------------------
-        if source_type == "git":
+        # Scénario dépendance : le 3e arbre (projet appelant) remplace la
+        # version B pour la recherche de références.
+        if args.project_dir:
+            if not Path(args.project_dir).is_dir():
+                raise FileNotFoundError(f"Projet appelant introuvable : {args.project_dir}")
+            content_provider = create_content_provider(
+                source_type="folder",
+                fs_dir=args.project_dir,
+                ignore_patterns=settings.ignore_patterns,
+            )
+            info(f"Usages cherchés dans le projet appelant : {args.project_dir}")
+        elif source_type == "git":
             content_provider = create_content_provider(
                 source_type="git",
                 git_adapter=adapter_kwargs["git_adapter"],
