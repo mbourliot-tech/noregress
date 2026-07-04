@@ -4,6 +4,9 @@ Keeps the UI responsive by offloading the potentially slow diff computation
 (file reading, text diff, AST diff) to a worker thread. Communicates results
 back to the main thread via Qt signals.
 
+The actual diff orchestration lives in ``noregress.core.pipeline`` (shared
+with the headless CLI); this worker only adds the Qt signal plumbing.
+
 Supports three modes:
 - Git mode:   uses GitAdapter to compare two refs in a repository.
 - Folder mode: uses FSAdapter to compare two directories.
@@ -16,11 +19,9 @@ import logging
 
 from PySide6.QtCore import QThread, Signal
 
-from noregress.core.diff.ast_diff import enrich_with_ast_diff
-from noregress.core.diff.models import DiffResult
-from noregress.core.diff.text_diff import compute_file_diff
 from noregress.core.fs import FSAdapter
 from noregress.core.git import GitAdapter
+from noregress.core.pipeline import compute_diff
 from noregress.core.zipfs import ZipAdapter
 
 logger = logging.getLogger(__name__)
@@ -64,137 +65,30 @@ class DiffWorker(QThread):
         """Request cancellation (checked at each file boundary)."""
         self._cancelled = True
 
-    # --- Main work -----------------------------------------------------------
-
     def run(self) -> None:
         """Execute the diff comparison. Called by QThread.start()."""
         try:
-            if self.source_type == "git":
-                result = self._run_git_diff()
-            elif self.source_type == "folder":
-                result = self._run_folder_diff()
-            elif self.source_type == "zip":
-                result = self._run_zip_diff()
-            else:
-                self.error.emit(f"Unknown source type: {self.source_type}")
-                return
+            # NOTE: for zip mode the adapter stays open — the main window
+            # still reads file contents from it after the diff, and owns
+            # its lifecycle.
+            result = compute_diff(
+                self.source_type,
+                git_adapter=self.git_adapter,
+                fs_adapter=self.fs_adapter,
+                zip_adapter=self.zip_adapter,
+                ref_a=self.ref_a,
+                ref_b=self.ref_b,
+                use_ast=self.use_ast,
+                on_progress=self.progress.emit,
+                should_cancel=lambda: self._cancelled,
+            )
 
             if self._cancelled:
                 return
 
             self.finished_diff.emit(result)
+        except ValueError as exc:
+            self.error.emit(str(exc))
         except Exception as exc:
             logger.exception("Diff worker failed")
             self.error.emit(str(exc))
-
-    # --- Git mode -------------------------------------------------------------
-
-    def _run_git_diff(self) -> DiffResult:
-        """Compare two refs in a Git repository."""
-        assert self.git_adapter is not None
-
-        label_a = self.git_adapter.resolve_ref_label(self.ref_a)
-        label_b = self.git_adapter.resolve_ref_label(self.ref_b)
-
-        self.progress.emit(0, 0, f"Listing changed files between {self.ref_a} and {self.ref_b}...")
-        changed = self.git_adapter.get_changed_files(self.ref_a, self.ref_b)
-
-        result = DiffResult(source_a=label_a, source_b=label_b)
-        total = len(changed)
-
-        for i, (path, status, old_path) in enumerate(changed):
-            if self._cancelled:
-                return result
-
-            self.progress.emit(i, total, f"Diffing {path}...")
-
-            old_content = self.git_adapter.get_file_content(
-                self.ref_a, old_path if old_path else path
-            )
-            new_content = self.git_adapter.get_file_content(self.ref_b, path)
-
-            file_diff = compute_file_diff(path, status, old_content, new_content, old_path)
-
-            if self.use_ast and old_content and new_content:
-                try:
-                    enrich_with_ast_diff(file_diff, old_content, new_content)
-                except Exception as exc:
-                    logger.debug("AST diff skipped for %s: %s", path, exc)
-
-            result.file_diffs.append(file_diff)
-
-        return result
-
-    # --- Folder mode ----------------------------------------------------------
-
-    def _run_folder_diff(self) -> DiffResult:
-        """Compare two filesystem directories."""
-        assert self.fs_adapter is not None
-
-        self.progress.emit(0, 0, "Scanning directories...")
-        changed = self.fs_adapter.get_changed_files()
-
-        result = DiffResult(
-            source_a=str(self.fs_adapter.dir_a),
-            source_b=str(self.fs_adapter.dir_b),
-        )
-        total = len(changed)
-
-        for i, (path, status, old_path) in enumerate(changed):
-            if self._cancelled:
-                return result
-
-            self.progress.emit(i, total, f"Diffing {path}...")
-
-            old_content = self.fs_adapter.get_file_content("a", old_path if old_path else path)
-            new_content = self.fs_adapter.get_file_content("b", path)
-
-            file_diff = compute_file_diff(path, status, old_content, new_content, old_path)
-
-            if self.use_ast and old_content and new_content:
-                try:
-                    enrich_with_ast_diff(file_diff, old_content, new_content)
-                except Exception as exc:
-                    logger.debug("AST diff skipped for %s: %s", path, exc)
-
-            result.file_diffs.append(file_diff)
-
-        return result
-
-    # --- Zip mode -------------------------------------------------------------
-
-    def _run_zip_diff(self) -> DiffResult:
-        """Compare two ZIP archives."""
-        assert self.zip_adapter is not None
-
-        self.progress.emit(0, 0, "Lecture des archives ZIP...")
-        changed = self.zip_adapter.get_changed_files()
-
-        result = DiffResult(
-            source_a=str(self.zip_adapter.zip_a_path),
-            source_b=str(self.zip_adapter.zip_b_path),
-        )
-        total = len(changed)
-
-        for i, (path, status, old_path) in enumerate(changed):
-            if self._cancelled:
-                return result
-
-            self.progress.emit(i, total, f"Diff {path}...")
-
-            old_content = self.zip_adapter.get_file_content("a", old_path if old_path else path)
-            new_content = self.zip_adapter.get_file_content("b", path)
-
-            file_diff = compute_file_diff(path, status, old_content, new_content, old_path)
-
-            if self.use_ast and old_content and new_content:
-                try:
-                    enrich_with_ast_diff(file_diff, old_content, new_content)
-                except Exception as exc:
-                    logger.debug("AST diff skipped for %s: %s", path, exc)
-
-            result.file_diffs.append(file_diff)
-
-        # NOTE: the adapter stays open — the main window still reads file
-        # contents from it after the diff, and owns its lifecycle.
-        return result

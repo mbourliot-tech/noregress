@@ -41,6 +41,11 @@ couverture standard.
 ### 2. Charger la trace dans noregress
 
 Menu **Analyse → Charger un rapport de couverture…** et sélectionner le fichier.
+En CI, passer le rapport à la CLI headless :
+
+```bash
+noregress-cli --git . v1.2 v1.3 --coverage coverage.json -o rapport.md --fail-on regression
+```
 Le format est détecté automatiquement **sur le contenu** (pas l'extension) :
 
 - JSON → coverage.py ;

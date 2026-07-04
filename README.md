@@ -13,6 +13,7 @@ Compare two versions of a codebase (Git commits/branches/tags or two folders), v
 - **Side-effect analysis** — detect breaking changes (removed/renamed/signature-changed symbols) and assess risk with LLM (Ollama local or external API)
 - **Execution trace crossing** — load a coverage report (coverage.py JSON, LCOV, Cobertura XML) and flag modified symbols that were **never executed during your tests** — where regressions that survive a green test suite hide. See [docs/trace-execution.md](docs/trace-execution.md) (French)
 - **Export** — generate HTML and Markdown reports
+- **Headless CLI** — run the full pipeline in CI (`noregress-cli`), with exit codes to fail the build on detected regressions
 
 ## Quick start
 
@@ -27,6 +28,20 @@ python -m noregress.main
 
 # Run tests
 pytest
+```
+
+## Headless CLI (CI)
+
+```bash
+# Compare two Git refs, cross with a coverage trace, write the report
+noregress-cli --git . v1.2 v1.3 --coverage coverage.json -o report.md
+
+# Compare two folders or two ZIP archives
+noregress-cli --folders old/ new/ --llm
+noregress-cli --zips delivery-a.zip delivery-b.zip --format html -o report.html
+
+# Exit codes for CI: 0 = ok, 1 = --fail-on threshold reached, 2 = error
+noregress-cli --git . v1.2 v1.3 --fail-on risk
 ```
 
 ## Architecture

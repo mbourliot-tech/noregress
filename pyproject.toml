@@ -42,6 +42,7 @@ dev = [
 
 [project.scripts]
 noregress = "noregress.main:main"
+noregress-cli = "noregress.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

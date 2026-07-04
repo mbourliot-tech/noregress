@@ -48,8 +48,13 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 - [ ] **Scénario mise à jour de dépendance** : comparer les deux versions de la dépendance mais
       chercher les usages de l'API modifiée dans le projet *utilisateur* (le content provider doit
       pouvoir pointer vers un 3e arbre : le code appelant).
-- [ ] Prérequis pratique : **mode CLI headless** produisant le rapport Markdown sans UI, pour
+- [x] Prérequis pratique : **mode CLI headless** produisant le rapport Markdown sans UI, pour
       intégrer tout ça en CI à chaque montée de version.
+      *Fait (2026-07-04)* : `noregress-cli` (`src/noregress/cli.py`) — sources git/dossiers/ZIP,
+      `--coverage`, `--llm` (config de l'appli), `--output`/`--format` (md/html, déduit de
+      l'extension), `--fail-on regression|risk|none` → codes de sortie 0/1/2 pour la CI.
+      La boucle de diff triplée de DiffWorker a été extraite dans `core/pipeline.py`
+      (compute_diff, sans Qt), partagée worker/CLI. 8 tests bout en bout.
 
 ## 1. Analyse d'impact — précision
 
