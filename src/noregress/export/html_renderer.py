@@ -160,6 +160,15 @@ _HTML_TEMPLATE = """\
             {% endfor %}
         </ul>
         {% endif %}
+        {% if item.call_chains %}
+        <div>Propagation transitive (chaînes d'appelants):</div>
+        <ul>
+            {% for chain in item.call_chains[:10] %}
+            <li><code>{{ chain }}</code></li>
+            {% endfor %}
+            {% if item.call_chains|length > 10 %}<li>… (+{{ item.call_chains|length - 10 }})</li>{% endif %}
+        </ul>
+        {% endif %}
         {% if item.llm_reasoning %}
         <div class="impact-reasoning">Analyse LLM: {{ item.llm_reasoning }}</div>
         {% endif %}
@@ -333,6 +342,11 @@ Generated: {{ timestamp }}
 {% elif item.affected_locations %}
 - **Références impactées:**
 {% for loc in item.affected_locations[:10] %}  - `{{ loc }}`
+{% endfor %}
+{% endif %}
+{% if item.call_chains %}
+- **Propagation transitive (chaînes d'appelants):**
+{% for chain in item.call_chains[:10] %}  - `{{ chain }}`
 {% endfor %}
 {% endif %}
 {% if item.llm_reasoning %}

@@ -97,6 +97,9 @@ class ImpactItem:
     # True quand la recherche de références a atteint son cap : la liste
     # ci-dessus est une borne inférieure, pas un inventaire exhaustif
     references_truncated: bool = False
+    # Propagation transitive : chaînes « symbole ← appelant ← appelant de
+    # l'appelant » (les appelants directs seuls restent dans affected_locations)
+    call_chains: list[str] = field(default_factory=list)
     recommendations: list[str] = field(default_factory=list)
     # Plan de recette : tests fonctionnels manuels ciblés (proposés par le LLM)
     manual_checks: list[str] = field(default_factory=list)
@@ -233,6 +236,12 @@ class ImpactAnalyzer:
         self.content_provider = content_provider
         self.coverage_trace = coverage_trace
         self.registry = ParserRegistry.instance()
+        if content_provider is not None:
+            from noregress.core.impact.callgraph import CallChainBuilder
+
+            self._chain_builder = CallChainBuilder(content_provider, self.registry)
+        else:
+            self._chain_builder = None
 
     # --- Static analysis ------------------------------------------------------
 
@@ -263,6 +272,7 @@ class ImpactAnalyzer:
                 # Search the full codebase for references to this symbol
                 affected: list[str] = []
                 caller_snippets: list[str] = []
+                call_chains: list[str] = []
                 refs_truncated = False
 
                 if self.content_provider is not None:
@@ -287,6 +297,13 @@ class ImpactAnalyzer:
                             caller_snippets.append(
                                 f"// {ref['file']}:{ref['line']}\n{ref['context']}"
                             )
+                    if refs:
+                        # Propagation transitive : qui appelle les appelants ?
+                        # (les références du fichier analysé comptent aussi —
+                        # un appelant local peut être appelé d'ailleurs)
+                        call_chains = self._chain_builder.build_chains(
+                            sc.symbol_name, refs
+                        )
 
                 if sc.change_type in ("removed", "signature_changed", "renamed"):
                     severity = (
@@ -315,6 +332,7 @@ class ImpactAnalyzer:
                         summary=self._build_static_summary(sc, affected),
                         affected_locations=affected,
                         references_truncated=refs_truncated,
+                        call_chains=call_chains,
                         recommendations=self._build_recommendations(sc),
                         verdict=static_verdict,
                         old_code=old_code,
@@ -338,6 +356,7 @@ class ImpactAnalyzer:
                         summary=f"Corps de {sc.symbol_kind} '{sc.symbol_name}' modifié — en attente d'analyse LLM.",
                         affected_locations=affected,
                         references_truncated=refs_truncated,
+                        call_chains=call_chains,
                         verdict=Verdict.UNDETERMINED,
                         old_code=old_code,
                         new_code=new_code,

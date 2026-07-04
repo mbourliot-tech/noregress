@@ -88,6 +88,23 @@ def build_impact_prompt(item: ImpactItem, source_a: str, source_b: str) -> str:
         context_parts.append(title)
         context_parts.append(f"```{item.caller_code}\n```")
 
+    # --- Transitive call chains (indirect impact) ---
+    if item.call_chains:
+        context_parts.append("")
+        context_parts.append(
+            "### Propagation transitive (chaînes d'appelants, du symbole "
+            "modifié vers les appelants indirects)"
+        )
+        context_parts.append(
+            "Un changement de comportement peut remonter toute la chaîne :"
+        )
+        for chain in item.call_chains[:10]:
+            context_parts.append(f"  - {chain}")
+        if len(item.call_chains) > 10:
+            context_parts.append(
+                f"  ... et {len(item.call_chains) - 10} chaîne(s) de plus"
+            )
+
     # --- Known references / callers ---
     if item.affected_locations:
         context_parts.append("")

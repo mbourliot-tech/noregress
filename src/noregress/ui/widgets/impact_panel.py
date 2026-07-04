@@ -110,6 +110,17 @@ class ImpactItemWidget(QFrame):
             loc_label.setStyleSheet("color: #88aacc; font-size: 11px; font-family: monospace;")
             layout.addWidget(loc_label)
 
+        # --- Transitive call chains ---
+        if item.call_chains:
+            chain_text = "\n".join(f"↖ {c}" for c in item.call_chains[:5])
+            if len(item.call_chains) > 5:
+                chain_text += f"\n… (+{len(item.call_chains) - 5} chaînes)"
+            chain_label = QLabel(chain_text)
+            chain_label.setWordWrap(True)
+            chain_label.setTextFormat(Qt.TextFormat.PlainText)
+            chain_label.setStyleSheet("color: #aa99cc; font-size: 11px; font-family: monospace;")
+            layout.addWidget(chain_label)
+
         # --- LLM reasoning ---
         if item.llm_reasoning:
             reasoning = QLabel(item.llm_reasoning)
