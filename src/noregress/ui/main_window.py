@@ -206,6 +206,8 @@ class MainWindow(QMainWindow):
     def _build_toolbar(self) -> None:
         """Build the main toolbar with primary actions."""
         toolbar = self.addToolBar("Main")
+        # Requis par QMainWindow.saveState() pour sauver/restaurer la disposition
+        toolbar.setObjectName("main_toolbar")
         toolbar.setMovable(False)
         toolbar.addAction(self.action_open_repo)
         toolbar.addAction(self.action_open_folders)
@@ -268,6 +270,8 @@ class MainWindow(QMainWindow):
         self.file_tree.selectionModel().selectionChanged.connect(self._on_file_selected)
 
         self._dock_files = QDockWidget("Explorateur de fichiers", self)
+        # Requis par QMainWindow.saveState() pour sauver/restaurer la disposition
+        self._dock_files.setObjectName("dock_files")
         self._dock_files.setWidget(self.file_tree)
         self._dock_files.setAllowedAreas(
             Qt.DockWidgetArea.LeftDockWidgetArea
@@ -289,6 +293,8 @@ class MainWindow(QMainWindow):
         self.impact_panel.item_activated.connect(self._on_impact_item_activated)
 
         self._dock_impact = QDockWidget("Analyse d'impact", self)
+        # Requis par QMainWindow.saveState() pour sauver/restaurer la disposition
+        self._dock_impact.setObjectName("dock_impact")
         self._dock_impact.setWidget(self.impact_panel)
         self._dock_impact.setAllowedAreas(
             Qt.DockWidgetArea.LeftDockWidgetArea

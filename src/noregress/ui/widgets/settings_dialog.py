@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QStackedWidget,
     QTabWidget,
@@ -185,9 +186,12 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         tabs = QTabWidget()
 
-        tabs.addTab(self._build_llm_tab(), "LLM Provider")
-        tabs.addTab(self._build_languages_tab(), "Languages")
-        tabs.addTab(self._build_ignore_tab(), "Ignore Patterns")
+        # Chaque onglet est scrollable : sans cela, la taille minimale imposée
+        # par le contenu (l'onglet LLM dépasse 900 px de haut) force Qt à
+        # recaler le dialogue ("Unable to set geometry" sous Windows).
+        tabs.addTab(self._scrollable(self._build_llm_tab()), "LLM Provider")
+        tabs.addTab(self._scrollable(self._build_languages_tab()), "Languages")
+        tabs.addTab(self._scrollable(self._build_ignore_tab()), "Ignore Patterns")
 
         layout.addWidget(tabs)
 
@@ -198,6 +202,15 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    @staticmethod
+    def _scrollable(tab: QWidget) -> QScrollArea:
+        """Wrap a tab in a scroll area so it never dictates the dialog size."""
+        scroll = QScrollArea()
+        scroll.setWidget(tab)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        return scroll
 
     # --- LLM tab --------------------------------------------------------------
 
