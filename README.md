@@ -72,6 +72,12 @@ claude mcp add noregress -- noregress-mcp
 noregress-cli --folders libfoo-1.2/ libfoo-2.0/ --project-dir ./my-app
 ```
 
+The server ships with a companion skill (`.claude/skills/noregress/SKILL.md`)
+that teaches the connected agent the analysis method: triage order, verdict
+semantics (proven REGRESSION vs observed RISK), and operational pitfalls.
+Claude Code picks it up automatically when working inside this repository;
+copy it into your own project's `.claude/skills/` to use it elsewhere.
+
 ## Architecture
 
 ```
