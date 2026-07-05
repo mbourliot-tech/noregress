@@ -12,3 +12,6 @@ build/
 coverage.json
 noregress_report.md
 noregress_report.html
+
+# Sortie du graphe de connaissances graphify (outil local)
+graphify-out/
