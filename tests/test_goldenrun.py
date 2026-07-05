@@ -138,6 +138,42 @@ class TestEndToEnd:
         assert "Comportement différent entre A et B" in content
         assert "+total: 6" in content
 
+    def test_run_golden_stdin_isole_du_processus_hote(self, tmp_path):
+        """Régression : hôte type serveur MCP stdio (stdin = pipe lu par un
+        thread) — l'enfant python héritait ce stdin et se figeait à l'init.
+        Le stdin des commandes doit être isolé (DEVNULL)."""
+        import subprocess
+        import sys
+
+        dir_a = _make_project(tmp_path / "a", factor=2)
+        dir_b = _make_project(tmp_path / "b", factor=2)
+        hote = (
+            "import sys, threading\n"
+            "threading.Thread(target=sys.stdin.buffer.read, daemon=True).start()\n"
+            "from noregress.core.goldenrun import run_golden\n"
+            f"r = run_golden({dir_a!r}, {dir_b!r}, {_GOLDEN_CMD!r}, timeout=30)\n"
+            "print('IDENTIQUE' if r.identical else 'DIFFERENT')\n"
+        )
+        import threading
+
+        proc = subprocess.Popen(
+            [sys.executable, "-c", hote],
+            stdin=subprocess.PIPE,   # tenu ouvert : simule le canal JSON-RPC
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        resultat: list[str] = []
+        lecteur = threading.Thread(
+            target=lambda: resultat.append(proc.stdout.readline()), daemon=True
+        )
+        lecteur.start()
+        lecteur.join(timeout=45)
+        proc.kill()
+        assert resultat and "IDENTIQUE" in resultat[0], (
+            "run_golden bloqué ou en échec : le stdin de l'hôte a fuité "
+            "vers la commande golden"
+        )
+
     def test_cli_golden_identical_exit_0(self, tmp_path):
         dir_a = _make_project(tmp_path / "a", factor=2)
         dir_b = _make_project(tmp_path / "b", factor=2)

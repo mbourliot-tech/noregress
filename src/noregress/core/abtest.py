@@ -150,6 +150,8 @@ def run_tests(command: str, cwd: str | Path, junit_path: str | Path, timeout: in
         cwd=str(cwd),
         capture_output=True,
         text=True,
+        # stdin isolé : voir goldenrun._run_command (blocage dans le serveur MCP)
+        stdin=subprocess.DEVNULL,
         timeout=timeout,
     )
 

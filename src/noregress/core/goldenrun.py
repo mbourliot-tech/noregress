@@ -94,6 +94,10 @@ def _run_command(command: str, cwd, timeout: int) -> tuple[str, int]:
         shell=True,
         cwd=str(cwd),
         capture_output=True,
+        # stdin isolé : hérité, l'enfant recevrait le stdin du processus hôte —
+        # dans le serveur MCP stdio c'est le canal JSON-RPC, et un python
+        # enfant se fige dessus (lecture concurrente du même pipe).
+        stdin=subprocess.DEVNULL,
         timeout=timeout,
     )
     output = completed.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
