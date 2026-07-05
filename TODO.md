@@ -93,7 +93,8 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       reste signalé) + `_build_diff_snippet(fd, sc)` filtre les hunks par plages du symbole
       (`old_end_line` ajouté à SymbolChange), repli fichier entier si aucun hunk ne matche.
       Mesuré sur la recette du jour : 11 items → 6. 4 tests.
-- [ ] Code mort : `ImpactAnalyzer._find_references` (analyzer.py) n'est appelé nulle part.
+- [x] Code mort : `ImpactAnalyzer._find_references` (analyzer.py) n'est appelé nulle part.
+      *Fait (2026-07-05)* : supprimé (avec l'import `re` devenu orphelin).
 
 ## 2. UI — architecture et robustesse
 
@@ -121,7 +122,8 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       classe de base commune.
       *Fait (2026-07-05)* : pas de classe de base — `compute_changed_files(paths, lecteurs d'octets)`
       dans `core/changeset.py`, les deux adapters ne gardent que la découverte de fichiers.
-- [ ] `content[:match.start()].count("\n")` en O(n²) dans `_find_references` (si conservé).
+- [x] `content[:match.start()].count("\n")` en O(n²) dans `_find_references` (si conservé).
+      *Fait (2026-07-05)* : sans objet, `_find_references` supprimé.
 
 ## 4. Export / rapports
 

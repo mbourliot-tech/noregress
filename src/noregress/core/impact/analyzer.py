@@ -11,7 +11,6 @@ Pipeline:
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -504,27 +503,6 @@ class ImpactAnalyzer:
                 item.llm_reasoning = f"Analyse LLM ignorée: {exc}"
 
         return report
-
-    # --- Reference search -----------------------------------------------------
-
-    def _find_references(
-        self, symbol: SymbolChange, all_files: dict[str, str]
-    ) -> list[str]:
-        """Search for references to a symbol across all known files.
-
-        Uses regex as a fast fallback. A more precise implementation would
-        use tree-sitter identifier queries per language.
-        """
-        locations: list[str] = []
-        # Simple word-boundary regex search for the symbol name
-        pattern = re.compile(rf"\b{re.escape(symbol.symbol_name)}\b")
-
-        for file_path, content in all_files.items():
-            for match in pattern.finditer(content):
-                line_num = content[:match.start()].count("\n") + 1
-                locations.append(f"{file_path}:{line_num}")
-
-        return locations
 
     @staticmethod
     def _build_static_summary(sc: SymbolChange, affected: list[str]) -> str:
