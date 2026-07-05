@@ -136,10 +136,21 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 - [x] **Health check LLM bloquant** : jusqu'à 10 s sur le thread UI dans `settings_dialog` — à threader.
       *Fait (2026-07-04)* : `HealthCheckWorker` (QThread, signal `result(ok, error)`,
       deleteLater) — plus de gel.
-- [ ] **Gros fichiers** : `DiffView` fait un `setPlainText` intégral, gèle l'UI — virtualiser/streamer.
-- [ ] Bouton **Annuler** visible pendant diff/analyse (le mécanisme `should_cancel` existe déjà).
-- [ ] `ChatWorker` accède aux internes privés du provider (`_build_kwargs`, chat_worker.py:40) —
+- [x] **Gros fichiers** : `DiffView` fait un `setPlainText` intégral, gèle l'UI — virtualiser/streamer.
+      *Fait (2026-07-05), approche pragmatique* : plafond de 5 000 lignes par panneau
+      (`_MAX_DISPLAY_LINES`) + ligne d'avertissement de troncature renvoyant vers les
+      exports (diff complet). Pas de virtualisation : le plafond suffit à éviter le gel.
+      2 tests (tests/test_diff_view.py).
+- [x] Bouton **Annuler** visible pendant diff/analyse (le mécanisme `should_cancel` existe déjà).
+      *Fait (2026-07-05)* : bouton dans la barre de statut, même visibilité que la barre
+      de progression (`_show_progress`/`_hide_progress`), câblé sur `worker.cancel()` ;
+      le chemin « annulé » (fin sans résultat ni erreur) réarme l'UI dans
+      `_release_*_worker`. Validé par smoke offscreen.
+- [x] `ChatWorker` accède aux internes privés du provider (`_build_kwargs`, chat_worker.py:40) —
       passer par une API publique. (`ImpactWorker` n'y touche plus — vérifié le 2026-07-05.)
+      *Fait (2026-07-05)* : méthode publique `LLMProvider.chat(prompt)` (défaut
+      NotImplementedError dans la base, implémentation LiteLLM) ; ChatWorker ne touche
+      plus aucun interne.
 
 ## 3. Performances
 
@@ -163,18 +174,31 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 - [x] **Pipes `|` non échappés** dans les cellules des tables Markdown (signatures).
       *Fait (2026-07-05)* : filtre `md_cell` (`|` → `\|`, retour à la ligne → espace) sur les
       cellules de « Symbol Changes Detail ».
-- [ ] Tests négatifs d'injection (`<script>`, `&`, `|`) sur summary/reasoning/noms de symboles.
-- [ ] Sécuriser durablement le `|safe` des panneaux de diff (construire des `Markup` explicites).
+- [x] Tests négatifs d'injection (`<script>`, `&`, `|`) sur summary/reasoning/noms de symboles.
+      *Fait (2026-07-05)* : 4 tests dans TestEscaping — summary/llm_reasoning/symbol_name
+      HTML (script, img onerror, &), contenu des panneaux de diff, cellules Markdown.
+- [x] Sécuriser durablement le `|safe` des panneaux de diff (construire des `Markup` explicites).
+      *Fait (2026-07-05)* : `_render_diff_pane` retourne un `markupsafe.Markup` construit
+      via `Markup.format` (échappement automatique du contenu), `|safe` retiré du
+      template — une chaîne brute qui arriverait là serait ré-échappée par l'autoescape.
 
 ## 5. Tests manquants
 
-- [ ] **Workers Qt** (`DiffWorker`, `ImpactWorker`, `ChatWorker`) : zéro test — séquencement des phases,
+- [x] **Workers Qt** (`DiffWorker`, `ImpactWorker`, `ChatWorker`) : zéro test — séquencement des phases,
       health check échoué → fallback statique, annulation, propagation d'erreur (pytest-qt est installé).
       *Fait pour Diff/Impact (2026-07-05)* : tests/test_workers.py (résultat émis, erreur propagée,
-      annulation silencieuse, repli statique si LLM injoignable). Reste `ChatWorker`.
-- [ ] Chemin « keyring disponible mais `get_password` lève » dans `secrets.py`.
-- [ ] Validation de bornes dans la config (`temperature`, `timeout`, whitelist `auth_method`) + champ
+      annulation silencieuse, repli statique si LLM injoignable).
+      *ChatWorker fait (2026-07-05)* : réponse émise, erreur propagée, provider sans
+      chat() → erreur propre. 3 tests.
+- [x] Chemin « keyring disponible mais `get_password` lève » dans `secrets.py`.
+      *Fait (2026-07-05)* : 2 tests — get_password qui lève → lecture depuis le fichier
+      de repli, set_password qui lève → stockage fichier et clé récupérable.
+- [x] Validation de bornes dans la config (`temperature`, `timeout`, whitelist `auth_method`) + champ
       `version` / migrations de schéma.
+      *Fait (2026-07-05)* : `LLMConfig.__post_init__` (temperature clampée [0, 2],
+      timeout [1, 3600], repli sur défauts si non numérique, auth_method whitelistée) —
+      couvre le chargement JSON ET l'UI ; `Settings.schema_version` persisté
+      (SCHEMA_VERSION = 1, point d'ancrage des migrations dans `_from_dict`). 6 tests.
 
 ## 6. Divers
 
@@ -188,10 +212,17 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       au changement de source).
       *Fait (2026-07-04)* : corrigé en passant par l'extraction de `SourceSession` —
       `_close_adapters()` ferme git ET zip à chaque `set_*_source` (ui/session.py).
-- [ ] `datetime.now()` sans timezone dans les exports.
-- [ ] Prompt LLM : fences markdown mal formées autour des signatures (`prompts.py`), pas de system
+- [x] `datetime.now()` sans timezone dans les exports.
+      *Fait (2026-07-05)* : `datetime.now().astimezone()` + offset `%z` dans le format
+      (HTML et Markdown). Vérifié en réel : « 2026-07-05 11:43:19 +0200 ».
+- [x] Prompt LLM : fences markdown mal formées autour des signatures (`prompts.py`), pas de system
       prompt distinct ; « trailing commas » promis par la docstring de `parse_llm_response` mais
       jamais implémenté.
+      *Fait (2026-07-05)* : fences ouvertes/fermées sur leur propre ligne (signatures et
+      code des appelants) ; `SYSTEM_PROMPT` distinct (rôle + langue) envoyé comme message
+      system par `LiteLLMProvider.analyze` ; trailing commas retirées en dernier recours
+      dans `parse_llm_response` (regex appliquée seulement après échec du parse strict).
+      7 tests.
 
 ## Validation recommandée avant la suite
 
@@ -199,4 +230,7 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       pour valider les changements des deux vagues en conditions réelles.
       *Fait pour Git et dossiers (2026-07-04/05)* : recette UI réelle (vrai LLM + coverage,
       un vrai bug trouvé et corrigé), CLI mode git, serveur MCP en modes git et dossiers.
-      Reste : le mode ZIP n'a pas été recetté explicitement.
+      *Mode ZIP fait (2026-07-05)* : recette réelle via le serveur MCP sur un module
+      Dolibarr tiers (importbank 1.3.1 vs 1.3.2) — open_comparison ZIP, forage symbole,
+      références, get_file OK ; un vrai risque de régression détecté (option de config
+      sans valeur par défaut désactivant une fonctionnalité à la mise à niveau).

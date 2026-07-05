@@ -37,6 +37,10 @@ def _qcolor(key: str) -> QColor:
 # Fixed gutter width in pixels (enough for 5-digit line numbers + padding)
 _GUTTER_WIDTH = 56
 
+# Plafond de lignes affichées par panneau — au-delà, setPlainText gèle l'UI
+# (le diff complet reste disponible dans les exports HTML/Markdown).
+_MAX_DISPLAY_LINES = 5000
+
 
 class GutterWidget(QWidget):
     """Separate widget that paints line numbers to the left of the text.
@@ -294,11 +298,33 @@ class DiffView(QWidget):
         old_lines, old_types, old_nums = self._build_pane_data(file_diff, "old")
         new_lines, new_types, new_nums = self._build_pane_data(file_diff, "new")
 
+        old_lines = self._cap_lines(old_lines, old_types, old_nums)
+        new_lines = self._cap_lines(new_lines, new_types, new_nums)
+
         self.pane_old.setPlainText("\n".join(old_lines))
         self.pane_new.setPlainText("\n".join(new_lines))
 
         self.pane_old.set_line_data(old_types, old_nums)
         self.pane_new.set_line_data(new_types, new_nums)
+
+    @staticmethod
+    def _cap_lines(
+        lines: list[str],
+        line_types: dict[int, LineType],
+        line_numbers: dict[int, str],
+    ) -> list[str]:
+        """Plafonne les lignes affichées et signale la troncature."""
+        if len(lines) <= _MAX_DISPLAY_LINES:
+            return lines
+        hidden = len(lines) - _MAX_DISPLAY_LINES
+        capped = lines[:_MAX_DISPLAY_LINES]
+        capped.append(
+            f"… diff tronqué à l'affichage ({hidden} ligne(s) masquée(s)) — "
+            f"le diff complet est dans les exports HTML/Markdown"
+        )
+        line_types[_MAX_DISPLAY_LINES] = LineType.CONTEXT
+        line_numbers[_MAX_DISPLAY_LINES] = ""
+        return capped
 
     def _build_pane_data(
         self, file_diff: FileDiff, side: str

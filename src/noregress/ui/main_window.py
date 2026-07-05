@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QProgressBar,
+    QPushButton,
     QStatusBar,
     QTreeView,
     QVBoxLayout,
@@ -343,6 +344,33 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(False)
         self.status_bar.addPermanentWidget(self.progress_bar)
 
+        # Cancel button next to the progress bar (same visibility)
+        self.cancel_button = QPushButton("Annuler")
+        self.cancel_button.setMaximumHeight(18)
+        self.cancel_button.setVisible(False)
+        self.cancel_button.clicked.connect(self._on_cancel_clicked)
+        self.status_bar.addPermanentWidget(self.cancel_button)
+
+    def _show_progress(self) -> None:
+        """Show the progress bar and (re-)arm the cancel button."""
+        self.progress_bar.setVisible(True)
+        self.cancel_button.setEnabled(True)
+        self.cancel_button.setVisible(True)
+
+    def _hide_progress(self) -> None:
+        """Hide the progress bar and the cancel button."""
+        self.progress_bar.setVisible(False)
+        self.cancel_button.setVisible(False)
+
+    def _on_cancel_clicked(self) -> None:
+        """Request cancellation of the running diff/impact worker."""
+        for worker in (self._diff_worker, self._impact_worker):
+            if worker is not None:
+                worker.cancel()
+        # Un seul clic suffit — le worker s'arrête au prochain point de contrôle
+        self.cancel_button.setEnabled(False)
+        self.status_label.setText("Annulation…")
+
     # --- Theme ----------------------------------------------------------------
 
     def _apply_theme(self) -> None:
@@ -532,7 +560,7 @@ class MainWindow(QMainWindow):
 
         # Disable run action while working
         self.action_run_diff.setEnabled(False)
-        self.progress_bar.setVisible(True)
+        self._show_progress()
         self.progress_bar.setRange(0, 0)  # Indeterminate until we know total
         self.status_label.setText("Running diff…")
 
@@ -555,7 +583,7 @@ class MainWindow(QMainWindow):
         self._diff_worker = None
         self.impact_panel.clear()
 
-        self.progress_bar.setVisible(False)
+        self._hide_progress()
         self.action_run_diff.setEnabled(True)
 
         # Populate the file tree model
@@ -580,7 +608,11 @@ class MainWindow(QMainWindow):
         """Schedule the finished diff QThread for deletion (leak prevention)."""
         worker = self.sender()
         if worker is self._diff_worker:
+            # Terminé sans résultat ni erreur = annulé — réarmer l'UI
             self._diff_worker = None
+            self._hide_progress()
+            self.action_run_diff.setEnabled(True)
+            self.status_label.setText("Diff annulé")
         if worker is not None:
             worker.deleteLater()
 
@@ -588,14 +620,18 @@ class MainWindow(QMainWindow):
         """Schedule the finished impact QThread for deletion (leak prevention)."""
         worker = self.sender()
         if worker is self._impact_worker:
+            # Terminé sans résultat ni erreur = annulé — réarmer l'UI
             self._impact_worker = None
+            self._hide_progress()
+            self.action_analyze_impact.setEnabled(True)
+            self.status_label.setText("Analyse annulée")
         if worker is not None:
             worker.deleteLater()
 
     def _on_diff_error(self, error_msg: str) -> None:
         """Handle a diff error."""
         self._diff_worker = None
-        self.progress_bar.setVisible(False)
+        self._hide_progress()
         self.action_run_diff.setEnabled(True)
         self.status_label.setText("Diff failed")
         QMessageBox.critical(
@@ -749,7 +785,7 @@ class MainWindow(QMainWindow):
         worker.finished.connect(self._release_impact_worker)
 
         self.action_analyze_impact.setEnabled(False)
-        self.progress_bar.setVisible(True)
+        self._show_progress()
         self.progress_bar.setRange(0, 0)
 
         self._impact_worker = worker
@@ -792,7 +828,7 @@ class MainWindow(QMainWindow):
         """Display the impact analysis results."""
         self._impact_worker = None
         self.session.impact_report = report
-        self.progress_bar.setVisible(False)
+        self._hide_progress()
         self.action_analyze_impact.setEnabled(True)
 
         self.impact_panel.set_report(report)
@@ -817,7 +853,7 @@ class MainWindow(QMainWindow):
     def _on_impact_error(self, error_msg: str) -> None:
         """Handle an impact analysis error."""
         self._impact_worker = None
-        self.progress_bar.setVisible(False)
+        self._hide_progress()
         self.action_analyze_impact.setEnabled(True)
         self.status_label.setText("Erreur d'analyse")
         self.impact_panel.clear()
