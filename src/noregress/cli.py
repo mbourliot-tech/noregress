@@ -21,16 +21,14 @@ from __future__ import annotations
 
 import argparse
 import logging
-import shutil
 import sys
-import tempfile
-from contextlib import contextmanager
 from pathlib import Path
 
 from noregress.config.settings import Settings
 from noregress.core.content_provider import create_content_provider
 from noregress.core.coverage import CoverageTrace
 from noregress.core.impact.analyzer import ImpactAnalyzer, ImpactReport, Verdict
+from noregress.core.materialize import materialized_versions
 from noregress.core.pipeline import compute_diff
 from noregress.export.html_renderer import render_html, render_markdown
 from noregress.export.json_renderer import render_json
@@ -140,43 +138,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Timeout de chaque exécution du golden run (défaut : 900 s)",
     )
     return parser
-
-
-@contextmanager
-def _materialized_versions(args):
-    """Fournit (dir_a, dir_b) sur disque pour exécuter les tests A/B.
-
-    Dossiers : utilisés tels quels. ZIP : extraits dans un dossier temporaire.
-    Git : deux ``git worktree`` détachés, supprimés à la sortie.
-    """
-    if args.folders:
-        yield args.folders[0], args.folders[1]
-    elif args.zips:
-        import zipfile
-
-        with tempfile.TemporaryDirectory(prefix="noregress-ab-") as tmp:
-            dir_a, dir_b = Path(tmp) / "a", Path(tmp) / "b"
-            zipfile.ZipFile(args.zips[0]).extractall(dir_a)
-            zipfile.ZipFile(args.zips[1]).extractall(dir_b)
-            yield str(dir_a), str(dir_b)
-    else:
-        from git import Repo
-
-        repo_path, ref_a, ref_b = args.git
-        repo = Repo(repo_path)
-        tmp = tempfile.mkdtemp(prefix="noregress-ab-")
-        wt_a, wt_b = str(Path(tmp) / "a"), str(Path(tmp) / "b")
-        repo.git.worktree("add", "--detach", wt_a, ref_a)
-        try:
-            repo.git.worktree("add", "--detach", wt_b, ref_b)
-            yield wt_a, wt_b
-        finally:
-            for wt in (wt_a, wt_b):
-                try:
-                    repo.git.worktree("remove", "--force", wt)
-                except Exception:
-                    logger.warning("Worktree non supprimé : %s", wt)
-            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _verdict_fails(report: ImpactReport, threshold: str) -> bool:
@@ -299,7 +260,9 @@ def main(argv: list[str] | None = None) -> int:
 
         # --- Exécutions comparées sur les deux versions (A/B, golden run) ------
         if args.ab_tests or args.golden_cmd:
-            with _materialized_versions(args) as (dir_a, dir_b):
+            with materialized_versions(
+                git=args.git, folders=args.folders, zips=args.zips
+            ) as (dir_a, dir_b):
                 if args.ab_tests:
                     from noregress.core.abtest import run_ab_comparison
 

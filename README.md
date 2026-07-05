@@ -49,6 +49,23 @@ noregress-cli --git . v1.2 v1.3 --fail-on risk
 # A/B test comparison: run your test suite on BOTH versions; a test green
 # on A and red on B is a proven regression (verdict forced to REGRESSION)
 noregress-cli --git . v1.2 v1.3 --ab-tests "python -m pytest --junitxml={junitxml}"
+```
+
+## MCP server (agents)
+
+Exposes the factual pipeline (AST diff per symbol, references, call chains,
+coverage crossing) to an MCP agent — no LLM configuration needed in noregress:
+the connected agent does the semantic reasoning itself.
+
+```bash
+pip install noregress[mcp]
+
+noregress-mcp               # tools: open_comparison, get_symbol_impact,
+                            #        search_references, get_file
+noregress-mcp --allow-exec  # + run_ab_tests, run_golden (arbitrary commands)
+
+# Register in Claude Code:
+claude mcp add noregress -- noregress-mcp
 
 # Dependency upgrade: diff the DEPENDENCY's two versions, but search usages
 # of the changed API in YOUR project (the caller code)
