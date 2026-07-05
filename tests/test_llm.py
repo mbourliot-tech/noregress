@@ -205,6 +205,25 @@ class TestPromptBuilder:
         assert "file_20.py:20" not in prompt
         assert "10 de plus" in prompt
 
+    def test_signature_fences_are_well_formed(self):
+        """Code fences must open and close on their own lines."""
+        item = ImpactItem(
+            severity=Severity.WARNING,
+            file_path="api.py",
+            symbol_name="fetch",
+            symbol_kind="function",
+            change_type="signature_changed",
+            summary="Changed",
+            old_signature="def fetch(url)",
+            new_signature="def fetch(url, timeout)",
+        )
+        prompt = build_impact_prompt(item, "a", "b")
+
+        assert "```\ndef fetch(url)\n```" in prompt
+        assert "```\ndef fetch(url, timeout)\n```" in prompt
+        # No fence glued to its content
+        assert "```def fetch" not in prompt
+
 
 class TestResponseParser:
     """Tests for the LLM response JSON parser."""
@@ -240,6 +259,35 @@ class TestResponseParser:
 
         assert "raw" in parsed
         assert parsed["raw"] == raw
+
+    def test_parse_json_with_trailing_comma_in_object(self):
+        """A trailing comma before } should be stripped and parsed."""
+        raw = '{"severity": "warning", "summary": "Risk",}'
+        parsed = parse_llm_response(raw)
+
+        assert parsed["severity"] == "warning"
+        assert parsed["summary"] == "Risk"
+
+    def test_parse_json_with_trailing_comma_in_list(self):
+        """A trailing comma before ] should be stripped and parsed."""
+        raw = '{"recommendations": ["Fix callers", "Add tests",], "summary": "ok"}'
+        parsed = parse_llm_response(raw)
+
+        assert parsed["recommendations"] == ["Fix callers", "Add tests"]
+
+    def test_trailing_comma_inside_string_value_is_preserved(self):
+        """The trailing-comma fallback must not fire on valid JSON."""
+        raw = '{"summary": "attention à ,} dans une chaîne"}'
+        parsed = parse_llm_response(raw)
+
+        assert parsed["summary"] == "attention à ,} dans une chaîne"
+
+    def test_parse_trailing_comma_with_surrounding_text(self):
+        """Trailing commas combined with prose should still parse."""
+        raw = 'Voici :\n{"severity": "info", "summary": "ok",}\nVoilà.'
+        parsed = parse_llm_response(raw)
+
+        assert parsed["severity"] == "info"
 
 
 class TestLiteLLMProviderAnalyze:
@@ -292,6 +340,22 @@ class TestLiteLLMProviderAnalyze:
         assert response.verdict is None
         assert response.severity is None
         assert response.raw == "Je ne peux pas répondre en JSON."
+
+    def test_analyze_sends_distinct_system_prompt(self):
+        from unittest.mock import patch
+
+        from noregress.llm.prompts import SYSTEM_PROMPT
+
+        provider = self._make_provider()
+        with patch(
+            "litellm.completion",
+            return_value=self._completion_result('{"summary": "ok"}'),
+        ) as mock_completion:
+            provider.analyze("le prompt utilisateur")
+
+        messages = mock_completion.call_args.kwargs["messages"]
+        assert messages[0] == {"role": "system", "content": SYSTEM_PROMPT}
+        assert messages[1] == {"role": "user", "content": "le prompt utilisateur"}
 
     def test_invalid_enum_values_degrade_to_none(self):
         from unittest.mock import patch

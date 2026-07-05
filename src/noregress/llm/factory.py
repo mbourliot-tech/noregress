@@ -23,7 +23,7 @@ import time
 from noregress.config.settings import LLMConfig
 from noregress.core.impact.analyzer import Severity, Verdict
 from noregress.llm.base import LLMProvider, LLMResponse
-from noregress.llm.prompts import parse_llm_response
+from noregress.llm.prompts import SYSTEM_PROMPT, parse_llm_response
 from noregress.llm.secrets import get_api_key, store_api_key
 
 logger = logging.getLogger(__name__)
@@ -235,7 +235,12 @@ class LiteLLMProvider(LLMProvider):
         """
         import litellm
 
-        kwargs = self._build_kwargs([{"role": "user", "content": prompt}])
+        kwargs = self._build_kwargs(
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ]
+        )
         for attempt in range(1, _MAX_ATTEMPTS + 1):
             try:
                 response = litellm.completion(**kwargs)
@@ -284,6 +289,14 @@ class LiteLLMProvider(LLMProvider):
             raw=raw_text,
             parsed_ok=parsed_ok,
         )
+
+    def chat(self, prompt: str) -> str:
+        """Single-turn free-form chat used by the chat dialog."""
+        import litellm
+
+        kwargs = self._build_kwargs([{"role": "user", "content": prompt}])
+        response = litellm.completion(**kwargs)
+        return response.choices[0].message.content
 
     def health_check(self) -> bool:
         """Verify the provider is reachable with a minimal completion call."""

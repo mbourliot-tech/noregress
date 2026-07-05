@@ -34,14 +34,7 @@ class ChatWorker(QThread):
     def run(self) -> None:
         """Send the prompt to the LLM and emit the response."""
         try:
-            import litellm
-
-            # Build kwargs using the provider's internal method
-            kwargs = self.llm_provider._build_kwargs(
-                [{"role": "user", "content": self.prompt}]
-            )
-            response = litellm.completion(**kwargs)
-            text = response.choices[0].message.content
+            text = self.llm_provider.chat(self.prompt)
             self.finished_chat.emit(text)
         except Exception as exc:
             logger.exception("Chat worker failed")

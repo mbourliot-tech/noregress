@@ -1,4 +1,4 @@
-"""Tests for the Qt background workers (DiffWorker, ImpactWorker).
+"""Tests for the Qt background workers (DiffWorker, ImpactWorker, ChatWorker).
 
 Le câblage threading + signaux : résultat émis, erreur propagée, annulation
 silencieuse, repli statique quand le LLM est injoignable. La logique métier
@@ -10,6 +10,7 @@ from __future__ import annotations
 from noregress.core.diff.models import DiffResult, FileDiff, FileStatus, SymbolChange
 from noregress.core.fs import FSAdapter
 from noregress.llm.base import LLMResponse
+from noregress.ui.workers.chat_worker import ChatWorker
 from noregress.ui.workers.diff_worker import DiffWorker
 from noregress.ui.workers.impact_worker import ImpactWorker
 
@@ -116,3 +117,61 @@ class TestImpactWorker:
         assert provider.analyze_called is False
         assert len(report.items) == 1
         assert report.items[0].llm_reasoning == ""
+
+
+class _ChatProvider:
+    """Double de LLMProvider avec un chat() contrôlable."""
+
+    def __init__(self, reply: str = "", raise_exc: Exception | None = None):
+        self.reply = reply
+        self.raise_exc = raise_exc
+        self.prompts: list[str] = []
+
+    def chat(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        if self.raise_exc is not None:
+            raise self.raise_exc
+        return self.reply
+
+
+class TestChatWorker:
+    def test_reply_emitted_on_finished_chat(self, qtbot):
+        provider = _ChatProvider(reply="Voici la réponse.")
+        worker = ChatWorker(provider, "Explique ce diff")
+
+        with qtbot.waitSignal(worker.finished_chat, timeout=_TIMEOUT_MS) as blocker:
+            worker.start()
+        worker.wait()
+
+        assert blocker.args[0] == "Voici la réponse."
+        assert provider.prompts == ["Explique ce diff"]
+
+    def test_provider_error_emits_error_signal(self, qtbot):
+        provider = _ChatProvider(raise_exc=RuntimeError("LLM injoignable"))
+        worker = ChatWorker(provider, "prompt")
+        replies: list[str] = []
+        worker.finished_chat.connect(replies.append)
+
+        with qtbot.waitSignal(worker.error, timeout=_TIMEOUT_MS) as blocker:
+            worker.start()
+        worker.wait()
+
+        assert "LLM injoignable" in blocker.args[0]
+        assert replies == []
+
+    def test_provider_without_chat_support_emits_error(self, qtbot):
+        """Un provider qui n'implémente pas chat() (défaut de la base)
+        doit produire une erreur propre, pas un crash."""
+        from noregress.llm.base import LLMProvider, LLMResponse
+
+        class AnalyzeOnly(LLMProvider):
+            def analyze(self, prompt: str) -> LLMResponse:
+                return LLMResponse()
+
+        worker = ChatWorker(AnalyzeOnly(), "prompt")
+
+        with qtbot.waitSignal(worker.error, timeout=_TIMEOUT_MS) as blocker:
+            worker.start()
+        worker.wait()
+
+        assert "chat" in blocker.args[0]

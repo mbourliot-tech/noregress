@@ -15,8 +15,17 @@ here is the new code, here is what calls it."
 from __future__ import annotations
 
 import json
+import re
 
 from noregress.core.impact.analyzer import ImpactItem
+
+# Rôle et langue de l'assistant — envoyé comme message "system" distinct
+# (les instructions de tâche restent dans le message utilisateur).
+SYSTEM_PROMPT = (
+    "Tu es un développeur senior en revue de code. Tu analyses des risques "
+    "de non-régression entre deux versions d'un code. "
+    "IMPORTANT : réponds UNIQUEMENT en français."
+)
 
 
 def build_impact_prompt(item: ImpactItem, source_a: str, source_b: str) -> str:
@@ -58,17 +67,17 @@ def build_impact_prompt(item: ImpactItem, source_a: str, source_b: str) -> str:
     if item.old_signature and item.new_signature:
         context_parts.append("")
         context_parts.append("### Old signature")
-        context_parts.append(f"```{item.old_signature}```")
+        context_parts.append(f"```\n{item.old_signature}\n```")
         context_parts.append("### New signature")
-        context_parts.append(f"```{item.new_signature}```")
+        context_parts.append(f"```\n{item.new_signature}\n```")
     elif item.old_signature:
         context_parts.append("")
         context_parts.append("### Old definition (removed)")
-        context_parts.append(f"```{item.old_signature}```")
+        context_parts.append(f"```\n{item.old_signature}\n```")
     elif item.new_signature:
         context_parts.append("")
         context_parts.append("### New definition (added)")
-        context_parts.append(f"```{item.new_signature}```")
+        context_parts.append(f"```\n{item.new_signature}\n```")
 
     # --- Diff snippet (the actual changed lines) ---
     if item.diff_snippet:
@@ -86,7 +95,7 @@ def build_impact_prompt(item: ImpactItem, source_a: str, source_b: str) -> str:
                 f"{len(item.affected_locations)}"
             )
         context_parts.append(title)
-        context_parts.append(f"```{item.caller_code}\n```")
+        context_parts.append(f"```\n{item.caller_code}\n```")
 
     # --- Transitive call chains (indirect impact) ---
     if item.call_chains:
@@ -125,10 +134,6 @@ def build_impact_prompt(item: ImpactItem, source_a: str, source_b: str) -> str:
 
     # --- Task instructions ---
     instructions = """## Tâche
-Tu es un développeur senior en revue de code. Tu analyses un risque de non-régression.
-
-IMPORTANT: Réponds UNIQUEMENT en français.
-
 Analyse le changement de code ci-dessus pour détecter les effets de bord potentiels :
 
 1. **Cassures**: Les appelants existants de ce symbole vont-ils casser ?
@@ -222,15 +227,22 @@ def parse_llm_response(raw: str) -> dict:
             lines = lines[:-1]
         text = "\n".join(lines)
 
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        # Try to extract JSON object from surrounding text
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end != -1:
+    candidates = [text]
+    # Extract JSON object from surrounding text as a second candidate
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and (start, end) != (0, len(text) - 1):
+        candidates.append(text[start : end + 1])
+
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            # Last resort: strip trailing commas before } or ] (invalid JSON
+            # that LLMs produce routinely). Only after a strict parse failed —
+            # the regex could in theory touch a ",}" inside a string value.
             try:
-                return json.loads(text[start : end + 1])
+                return json.loads(re.sub(r",\s*([}\]])", r"\1", candidate))
             except json.JSONDecodeError:
-                pass
-        return {"raw": raw}
+                continue
+    return {"raw": raw}

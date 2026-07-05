@@ -42,6 +42,14 @@ class LLMProvider(ABC):
         """Run an analysis prompt and return a structured response."""
         ...
 
+    def chat(self, prompt: str) -> str:
+        """Free-form single-turn chat — returns the raw model text.
+
+        Public API used by the chat dialog worker; providers that only
+        support structured analysis may leave the default.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support chat")
+
     def health_check(self) -> bool:
         """Check if the provider is reachable and ready. Default: assume yes."""
         return True
