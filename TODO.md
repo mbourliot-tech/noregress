@@ -137,6 +137,8 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
 - [ ] **Workers Qt** (`DiffWorker`, `ImpactWorker`, `ChatWorker`) : zéro test — séquencement des phases,
       health check échoué → fallback statique, annulation, propagation d'erreur (pytest-qt est installé).
+      *Fait pour Diff/Impact (2026-07-05)* : tests/test_workers.py (résultat émis, erreur propagée,
+      annulation silencieuse, repli statique si LLM injoignable). Reste `ChatWorker`.
 - [ ] Chemin « keyring disponible mais `get_password` lève » dans `secrets.py`.
 - [ ] Validation de bornes dans la config (`temperature`, `timeout`, whitelist `auth_method`) + champ
       `version` / migrations de schéma.
