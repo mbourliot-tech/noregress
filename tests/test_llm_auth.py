@@ -159,6 +159,42 @@ class TestSecretsManager:
             secrets.delete_api_key("anthropic")
             assert secrets.get_api_key("anthropic") is None
 
+    def test_keyring_get_password_raising_falls_back_to_file(self, tmp_path):
+        """Keyring présent mais get_password lève (backend cassé, session
+        verrouillée) → la lecture doit se replier sur le fichier."""
+        secrets_file = tmp_path / "secrets.json"
+
+        with patch.object(secrets, "_SECRETS_DIR", tmp_path), \
+             patch.object(secrets, "_SECRETS_FILE", secrets_file), \
+             patch.object(secrets, "_keyring_available", False):
+            # Pré-remplir le fichier de repli
+            secrets.store_api_key("openai", "file-key")
+
+        with patch.object(secrets, "_SECRETS_DIR", tmp_path), \
+             patch.object(secrets, "_SECRETS_FILE", secrets_file), \
+             patch.object(secrets, "_keyring_available", True), \
+             patch.object(secrets, "_keyring") as mock_kr:
+            mock_kr.get_password.side_effect = RuntimeError("backend cassé")
+
+            assert secrets.get_api_key("openai") == "file-key"
+            assert secrets.has_api_key("openai") is True
+
+    def test_keyring_store_raising_falls_back_to_file(self, tmp_path):
+        """Keyring présent mais set_password lève → stockage dans le fichier,
+        la clé reste récupérable."""
+        secrets_file = tmp_path / "secrets.json"
+
+        with patch.object(secrets, "_SECRETS_DIR", tmp_path), \
+             patch.object(secrets, "_SECRETS_FILE", secrets_file), \
+             patch.object(secrets, "_keyring_available", True), \
+             patch.object(secrets, "_keyring") as mock_kr:
+            mock_kr.set_password.side_effect = RuntimeError("backend cassé")
+            mock_kr.get_password.side_effect = RuntimeError("backend cassé")
+
+            secrets.store_api_key("openai", "rescued-key")
+            assert secrets_file.exists()
+            assert secrets.get_api_key("openai") == "rescued-key"
+
 
 class TestSupportsTemperature:
     """Tests for the supports_temperature function."""

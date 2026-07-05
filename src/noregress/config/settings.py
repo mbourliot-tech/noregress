@@ -17,6 +17,12 @@ from typing import Any
 SETTINGS_DIR = Path.home() / ".noregress"
 SETTINGS_FILE = SETTINGS_DIR / "settings.json"
 
+# Version du schéma du fichier settings.json — à incrémenter quand un champ
+# change de sens et nécessite une migration dans ``Settings._from_dict``.
+SCHEMA_VERSION = 1
+
+_AUTH_METHODS = ("none", "api_key", "env_var")
+
 
 # --- Dataclasses -------------------------------------------------------------
 
@@ -44,11 +50,26 @@ class LLMConfig:
     max_tokens: int = 4096
     timeout: int = 120  # seconds
 
+    def __post_init__(self) -> None:
+        """Valide les bornes — un settings.json édité à la main ou corrompu
+        ne doit pas injecter de valeurs absurdes dans les appels LLM."""
+        try:
+            self.temperature = min(2.0, max(0.0, float(self.temperature)))
+        except (TypeError, ValueError):
+            self.temperature = 0.3
+        try:
+            self.timeout = min(3600, max(1, int(self.timeout)))
+        except (TypeError, ValueError):
+            self.timeout = 120
+        if self.auth_method not in _AUTH_METHODS:
+            self.auth_method = "none"
+
 
 @dataclass
 class Settings:
     """Top-level application settings."""
 
+    schema_version: int = SCHEMA_VERSION
     llm: LLMConfig = field(default_factory=LLMConfig)
     enabled_languages: list[str] = field(
         default_factory=lambda: [
@@ -104,6 +125,10 @@ class Settings:
     @classmethod
     def _from_dict(cls, data: dict[str, Any]) -> Settings:
         """Reconstruct a Settings instance from a plain dict."""
+        # Point d'ancrage des migrations : rien à migrer tant que
+        # SCHEMA_VERSION vaut 1 (les champs inconnus sont déjà tolérés).
+        # if data.get("schema_version", 0) < N: ...
+
         llm_data = data.get("llm", {})
         # Ignore unknown keys (e.g. from a newer/older version of the app)
         # so a single stale field doesn't reset the whole configuration.

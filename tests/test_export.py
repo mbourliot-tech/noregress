@@ -224,6 +224,64 @@ class TestEscaping:
         row = next(line for line in md.splitlines() if "int \\| str" in line)
         assert row.endswith("|") and "y=0" in row
 
+    def test_html_script_injection_in_summary_and_reasoning(self):
+        report = _make_test_impact_report()
+        report.items[0].summary = '<script>alert("xss")</script>'
+        report.items[0].llm_reasoning = "a & b <img src=x onerror=alert(1)>"
+
+        html = render_html(_make_test_diff_result(), report)
+
+        assert "<script>alert" not in html
+        assert "&lt;script&gt;alert" in html
+        assert "<img src=x" not in html
+        assert "a &amp; b" in html
+
+    def test_html_script_injection_in_symbol_name(self):
+        report = _make_test_impact_report()
+        report.items[0].symbol_name = "<script>window.x=1</script>"
+
+        html = render_html(_make_test_diff_result(), report)
+
+        assert "<script>window.x=1</script>" not in html
+        assert "&lt;script&gt;window.x=1&lt;/script&gt;" in html
+
+    def test_html_diff_pane_content_is_escaped(self):
+        from noregress.core.diff.models import DiffHunk, DiffLine, LineType
+
+        fd = FileDiff(path="src/main.py", status=FileStatus.MODIFIED)
+        fd.hunks.append(DiffHunk(
+            old_start=1, old_count=1, new_start=1, new_count=1,
+            lines=[
+                DiffLine(LineType.REMOVED, 1, None, 'print("<b>old</b> & stuff")'),
+                DiffLine(LineType.ADDED, None, 1, '<script>alert("pane")</script>'),
+            ],
+        ))
+        result = DiffResult(source_a="a", source_b="b", file_diffs=[fd])
+
+        html = render_html(result)
+
+        # Le balisage du panneau (spans, divs) passe, le contenu non
+        assert '<span class="line-num">' in html
+        assert "<script>alert" not in html
+        assert "&lt;script&gt;alert(&#34;pane&#34;)&lt;/script&gt;" in html
+        assert "&lt;b&gt;old&lt;/b&gt; &amp; stuff" in html
+
+    def test_md_injection_in_symbol_cells(self):
+        fd = FileDiff(path="src/evil.py", status=FileStatus.MODIFIED)
+        fd.symbol_changes.append(SymbolChange(
+            symbol_name="a|b",
+            symbol_kind="function",
+            change_type="signature_changed",
+            old_signature="def f(x: dict[str, int] | None):",
+            new_signature="def f(*, x=None):",
+        ))
+        result = DiffResult(source_a="a & b", source_b="<x>", file_diffs=[fd])
+
+        md = render_markdown(result)
+
+        assert "a\\|b" in md
+        assert "dict[str, int] \\| None" in md
+
 
 class TestJsonRenderer:
     """Tests for the machine-readable JSON report renderer."""

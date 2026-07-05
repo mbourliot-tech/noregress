@@ -10,7 +10,7 @@ includes:
 
 from __future__ import annotations
 
-import html
+from markupsafe import Markup
 from datetime import datetime
 
 from jinja2 import Environment, select_autoescape
@@ -272,10 +272,10 @@ _HTML_TEMPLATE = """\
         </div>
         <div class="diff-content">
             <div class="diff-pane">
-                <pre>{{ fd._old_diff_html|safe }}</pre>
+                <pre>{{ fd._old_diff_html }}</pre>
             </div>
             <div class="diff-pane">
-                <pre>{{ fd._new_diff_html|safe }}</pre>
+                <pre>{{ fd._new_diff_html }}</pre>
             </div>
         </div>
     </div>
@@ -463,7 +463,7 @@ def render_html(
         summary=diff_result.summary,
         file_diffs=diff_result.file_diffs,
         impact_report=impact_report,
-        timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        timestamp=datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z"),
     )
 
 
@@ -485,7 +485,7 @@ def render_markdown(
         summary=diff_result.summary,
         file_diffs=diff_result.file_diffs,
         impact_report=impact_report,
-        timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        timestamp=datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z"),
     )
 
 
@@ -501,12 +501,20 @@ def _md_cell(value: str) -> str:
 # --- Diff pane renderer ------------------------------------------------------
 
 
-def _render_diff_pane(file_diff: FileDiff, side: str) -> str:
+_DIFF_LINE_TMPL = Markup(
+    '<div class="{}"><span class="line-num">{}</span>{}</div>'
+)
+
+
+def _render_diff_pane(file_diff: FileDiff, side: str) -> Markup:
     """Render one side (old/new) of a file diff as HTML lines.
 
     Produces line-numbered, color-coded HTML for embedding in the report.
+    Returns an explicit ``Markup`` : le contenu des lignes est échappé par
+    ``Markup.format`` — le template n'a plus besoin de ``|safe``, et une
+    chaîne brute qui arriverait là serait ré-échappée par l'autoescape.
     """
-    lines: list[str] = []
+    lines: list[Markup] = []
 
     for hunk in file_diff.hunks:
         for line in hunk.lines:
@@ -514,23 +522,17 @@ def _render_diff_pane(file_diff: FileDiff, side: str) -> str:
                 if line.line_type in (LineType.CONTEXT, LineType.REMOVED):
                     css = "line-del" if line.line_type == LineType.REMOVED else ""
                     num = line.old_number or ""
-                    content = html.escape(line.content)
-                    lines.append(
-                        f'<div class="{css}"><span class="line-num">{num}</span>{content}</div>'
-                    )
+                    lines.append(_DIFF_LINE_TMPL.format(css, num, line.content))
             else:
                 if line.line_type in (LineType.CONTEXT, LineType.ADDED):
                     css = "line-add" if line.line_type == LineType.ADDED else ""
                     num = line.new_number or ""
-                    content = html.escape(line.content)
-                    lines.append(
-                        f'<div class="{css}"><span class="line-num">{num}</span>{content}</div>'
-                    )
+                    lines.append(_DIFF_LINE_TMPL.format(css, num, line.content))
 
     if not lines:
         if file_diff.status == FileStatus.ADDED and side == "old":
-            lines.append('<div><span class="line-num"></span>(file added)</div>')
+            lines.append(Markup('<div><span class="line-num"></span>(file added)</div>'))
         elif file_diff.status == FileStatus.DELETED and side == "new":
-            lines.append('<div><span class="line-num"></span>(file deleted)</div>')
+            lines.append(Markup('<div><span class="line-num"></span>(file deleted)</div>'))
 
-    return "\n".join(lines)
+    return Markup("\n").join(lines)

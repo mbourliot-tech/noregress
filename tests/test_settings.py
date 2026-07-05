@@ -95,3 +95,61 @@ class TestSettings:
             assert loaded.llm.provider == "openai"
             assert loaded.llm.model == "gpt-4o"
             assert loaded.theme == "light"
+
+
+class TestValidation:
+    """Bornes et whitelist — un settings.json édité à la main ne doit pas
+    injecter de valeurs absurdes."""
+
+    def test_temperature_out_of_bounds_is_clamped(self):
+        from noregress.config.settings import LLMConfig
+
+        assert LLMConfig(temperature=99.0).temperature == 2.0
+        assert LLMConfig(temperature=-1.0).temperature == 0.0
+
+    def test_temperature_non_numeric_falls_back_to_default(self):
+        from noregress.config.settings import LLMConfig
+
+        assert LLMConfig(temperature="abc").temperature == 0.3
+
+    def test_timeout_bounds_and_fallback(self):
+        from noregress.config.settings import LLMConfig
+
+        assert LLMConfig(timeout=0).timeout == 1
+        assert LLMConfig(timeout=999999).timeout == 3600
+        assert LLMConfig(timeout="abc").timeout == 120
+
+    def test_unknown_auth_method_falls_back_to_none(self):
+        from noregress.config.settings import LLMConfig
+
+        assert LLMConfig(auth_method="password").auth_method == "none"
+        assert LLMConfig(auth_method="env_var").auth_method == "env_var"
+
+    def test_invalid_values_in_file_are_sanitized_on_load(self, tmp_path):
+        import json
+
+        settings_file = tmp_path / "settings.json"
+        data = {
+            "llm": {"temperature": 42, "timeout": -5, "auth_method": "hack"},
+        }
+        settings_file.write_text(json.dumps(data), encoding="utf-8")
+
+        with patch("noregress.config.settings.SETTINGS_FILE", settings_file):
+            loaded = Settings.load()
+
+        assert loaded.llm.temperature == 2.0
+        assert loaded.llm.timeout == 1
+        assert loaded.llm.auth_method == "none"
+
+    def test_schema_version_is_persisted(self, tmp_path):
+        import json
+
+        from noregress.config.settings import SCHEMA_VERSION
+
+        settings_file = tmp_path / "settings.json"
+        with patch("noregress.config.settings.SETTINGS_DIR", tmp_path), \
+             patch("noregress.config.settings.SETTINGS_FILE", settings_file):
+            Settings().save()
+            raw = json.loads(settings_file.read_text(encoding="utf-8"))
+
+        assert raw["schema_version"] == SCHEMA_VERSION
