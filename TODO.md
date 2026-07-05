@@ -45,11 +45,18 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       REGRESSION, sections exports HTML/MD. 9 tests dont e2e pytest réel. Restent le
       *ciblage* (n'exécuter que les tests touchant les symboles modifiés — nécessite la
       couverture par test) et l'intégration UI.
-- [ ] **Tests de caractérisation générés** (scénario sans tests, ambitieux) : générer des tests
+- [x] **Tests de caractérisation générés** (scénario sans tests, ambitieux) : générer des tests
       golden-master qui capturent le comportement de la version A sur les symboles modifiés,
       les exécuter sur B ; toute différence = changement de comportement à examiner. Fragile
       (dépendances, effets de bord) mais seule voie vers une régression prouvée sans suite
       de tests existante.
+      *Fait, niveau 1 (2026-07-04)* : `core/goldenrun.py` — `--golden-cmd` exécute la même
+      commande sur les deux versions matérialisées, compare stdout normalisé + code de
+      sortie ; différence = verdict élevé à RISK minimum (jamais REGRESSION), diff plafonné
+      400 lignes, `--golden-timeout`, sections exports HTML/MD. 13 tests, validé en réel
+      mode git. **Niveau 2 différé** (capture/replay des appels réels : Python seul,
+      fonctions de module, args picklables — périmètre strict si repris) ; masques regex
+      de non-déterminisme à ajouter si le besoin se confirme.
 - [x] **Suggestions de tests ciblées** : pour les symboles modifiés non exercés, faire proposer
       au LLM des cas de test à partir du diff.
       *Fait (2026-07-04)* : consigne n° 6 + champ `suggested_tests` ajoutés au prompt
@@ -74,15 +81,28 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
 ## 1. Analyse d'impact — précision
 
-- [ ] **Surcharges homonymes** : deux symboles de même nom qualifié (surcharges C++/Java/TS)
+- [x] **Surcharges homonymes** : deux symboles de même nom qualifié (surcharges C++/Java/TS)
       s'écrasent encore dans les maps de `ast_diff.py` (clé = `qualified_name` seul).
       Piste : clé composée avec l'arité ou liste de symboles par clé.
+      *Fait (2026-07-04)* : `ast_diff` groupe par `qualified_name` (listes), apparie les
+      surcharges par signature canonique, les restes dans l'ordre du source →
+      signature_changed ; `_detect_symbol_renames` retourne des paires d'objets au lieu
+      de noms. 3 tests C++/Java.
 - [ ] **Références cherchées uniquement dans la version B** : un appelant supprimé entre A et B
       (lui-même cassé par le changement) n'est pas vu (`create_content_provider`, version "new" seule).
-- [ ] **Plafonds silencieux** : 50 références (`content_provider.py`) et 5 snippets d'appelants
+      Sémantique correcte pour la régression — non prioritaire.
+- [x] **Plafonds silencieux** : 50 références (`content_provider.py`) et 5 snippets d'appelants
       (`analyzer.py`) — signaler la troncature au LLM et dans l'UI/rapport.
-- [ ] **Pas de call graph** : l'impact est direct uniquement, aucune propagation transitive
+      *Fait (2026-07-04)* : `search_references` cherche max_results+1 et retourne
+      `(résultats, truncated)` ; propagé via `ImpactItem.references_truncated` dans le
+      prompt LLM, les exports HTML/MD (« 50+ (liste tronquée) ») et l'ImpactPanel.
+      5 tests, validé en réel.
+- [x] **Pas de call graph** : l'impact est direct uniquement, aucune propagation transitive
       (A appelle la fonction modifiée, B appelle A → B non signalé).
+      *Fait (2026-07-04)* : `core/impact/callgraph.py` — remontée des appelants des
+      appelants (profondeur 3, fan-out 8, 20 chaînes max, cycles coupés), seules les
+      chaînes maximales ≥ 2 maillons rapportées ; `ImpactItem.call_chains` → prompt LLM,
+      exports, ImpactPanel. 9 tests, validé en réel.
 - [x] **Double signalement classe + méthode** : un corps de méthode modifié produit deux items
       (la classe englobante ET la méthode — constaté en recette réelle le 2026-07-04) ; et le
       `diff_snippet` étant par fichier, plusieurs symboles du même fichier montrent le même
@@ -98,17 +118,28 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
 ## 2. UI — architecture et robustesse
 
-- [ ] **Découper la MainWindow** (~1 150 lignes) : extraire un `SessionModel`/contrôleur de source
+- [x] **Découper la MainWindow** (~1 150 lignes) : extraire un `SessionModel`/contrôleur de source
       (adaptateurs, refs, résultats, validation, `_fetch_file_content`, `_create_content_provider`).
-- [ ] **Fetch de contenu inutile** : `DiffView.display` ignore ses paramètres `old_content`/`new_content` —
+      *Fait (2026-07-04)* : `ui/session.py` — `SourceSession` sans import Qt (source ouverte,
+      résultats, project_dir, validation, content provider, fermeture des adapters au
+      changement de source). MainWindow 1236 → 959 lignes (dialogues + câblage). 12 tests.
+- [x] **Fetch de contenu inutile** : `DiffView.display` ignore ses paramètres `old_content`/`new_content` —
       soit afficher le fichier complet, soit supprimer le chargement coûteux dans `_fetch_file_content`.
-- [ ] **Thème clair cassé** : couleurs sombres codées en dur (`source_label`, `impact_panel`,
+      *Fait (2026-07-04)* : paramètres supprimés de `DiffView.display(fd)`,
+      `_fetch_file_content` supprimé de MainWindow (un `git show` par clic = gel évité).
+- [x] **Thème clair cassé** : couleurs sombres codées en dur (`source_label`, `impact_panel`,
       `ref_selector`, `diff_view`) ; externaliser le QSS (dark.qss / light.qss).
-- [ ] **Health check LLM bloquant** : jusqu'à 10 s sur le thread UI dans `settings_dialog` — à threader.
+      *Fait (2026-07-04)* : `ui/theme.py` — palette centralisée dark/light + `stylesheet()`,
+      `set_theme()` avant construction des widgets, bascule à chaud (DiffView.refresh_theme).
+      8 tests + smoke test des deux thèmes. Reste : recette visuelle du thème clair
+      (à faire par l'utilisateur).
+- [x] **Health check LLM bloquant** : jusqu'à 10 s sur le thread UI dans `settings_dialog` — à threader.
+      *Fait (2026-07-04)* : `HealthCheckWorker` (QThread, signal `result(ok, error)`,
+      deleteLater) — plus de gel.
 - [ ] **Gros fichiers** : `DiffView` fait un `setPlainText` intégral, gèle l'UI — virtualiser/streamer.
 - [ ] Bouton **Annuler** visible pendant diff/analyse (le mécanisme `should_cancel` existe déjà).
-- [ ] `ChatWorker`/`ImpactWorker` accèdent aux internes privés du provider (`_build_kwargs`, `_model`) —
-      passer par une API publique.
+- [ ] `ChatWorker` accède aux internes privés du provider (`_build_kwargs`, chat_worker.py:40) —
+      passer par une API publique. (`ImpactWorker` n'y touche plus — vérifié le 2026-07-05.)
 
 ## 3. Performances
 
@@ -153,8 +184,10 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
       (grammaires sondées ; kotlin sans fields → repli par enfant direct dans
       `_qualify_name`, lua `Panier.total` via dot_index_expression, protocol/trait/object
       gérés). Seul yaml reste sans symboles (rien à extraire). 7 tests par langage.
-- [ ] `_on_open_repo`/`_on_open_folders` ne ferment pas un `_zip_adapter` encore ouvert (fuite de handle
+- [x] `_on_open_repo`/`_on_open_folders` ne ferment pas un `_zip_adapter` encore ouvert (fuite de handle
       au changement de source).
+      *Fait (2026-07-04)* : corrigé en passant par l'extraction de `SourceSession` —
+      `_close_adapters()` ferme git ET zip à chaque `set_*_source` (ui/session.py).
 - [ ] `datetime.now()` sans timezone dans les exports.
 - [ ] Prompt LLM : fences markdown mal formées autour des signatures (`prompts.py`), pas de system
       prompt distinct ; « trailing commas » promis par la docstring de `parse_llm_response` mais
@@ -162,5 +195,8 @@ Le pivot : raisonner en **trace d'exécution**, pas en « suite de tests ».
 
 ## Validation recommandée avant la suite
 
-- [ ] Tester l'application de bout en bout sur un vrai couple de versions (Git + dossiers + ZIP)
+- [x] Tester l'application de bout en bout sur un vrai couple de versions (Git + dossiers + ZIP)
       pour valider les changements des deux vagues en conditions réelles.
+      *Fait pour Git et dossiers (2026-07-04/05)* : recette UI réelle (vrai LLM + coverage,
+      un vrai bug trouvé et corrigé), CLI mode git, serveur MCP en modes git et dossiers.
+      Reste : le mode ZIP n'a pas été recetté explicitement.
